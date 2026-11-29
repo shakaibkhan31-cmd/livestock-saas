@@ -17,6 +17,12 @@ function isNextRedirect(err: unknown): boolean {
   return typeof digest === 'string' && digest.startsWith('NEXT_REDIRECT')
 }
 
+function getSiteUrl(): string {
+  if (process.env.NEXT_PUBLIC_SITE_URL) return process.env.NEXT_PUBLIC_SITE_URL
+  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`
+  return 'https://livestock-saas.vercel.app'
+}
+
 async function verifyAdminAction() {
   const authCtx = await getUserFarmAndRole()
   if (!authCtx.user) {
@@ -212,15 +218,27 @@ export async function saveMember(formData: FormData) {
       return redirect('/team?msg=' + encodeURIComponent('Team member added successfully.'))
     }
 
+    let mailSent = false
+    let mailErrorText = ''
+    const siteUrl = getSiteUrl()
+
     try {
-      if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+        mailErrorText = 'SUPABASE_SERVICE_ROLE_KEY missing hai'
+      } else {
         const adminClient = createAdminClient()
-        await adminClient.auth.admin.inviteUserByEmail(email, {
+        const { error: inviteMailErr } = await adminClient.auth.admin.inviteUserByEmail(email, {
           data: { invited_farm_id: farm.id, invited_role: memberRole },
+          redirectTo: `${siteUrl}/login`,
         })
+        if (inviteMailErr) {
+          mailErrorText = inviteMailErr.message
+        } else {
+          mailSent = true
+        }
       }
-    } catch {
-      // Fallback gracefully if SMTP/admin invite is not configured
+    } catch (e: any) {
+      mailErrorText = e?.message || 'Invite mail send nahi ho saki'
     }
 
     if (pendingInviteRow) {
@@ -248,7 +266,14 @@ export async function saveMember(formData: FormData) {
         'member_invite_resend',
         `Admin ${currentUser.email || 'Admin'} ne ${email} ka pending invite update/resend kiya`
       )
-      return redirect('/team?msg=' + encodeURIComponent('Invite updated / resent.'))
+      return redirect(
+        '/team?msg=' +
+          encodeURIComponent(
+            mailSent
+              ? `Invite updated aur ${email} ko email bhej di gayi hai.`
+              : `Invite record update ho gaya, lekin email send nahi hui (${mailErrorText}).`
+          )
+      )
     }
 
     const { error: inviteErr } = await supabaseClient.from('farm_users').insert([
@@ -277,7 +302,11 @@ export async function saveMember(formData: FormData) {
     )
     return redirect(
       '/team?msg=' +
-        encodeURIComponent('Invite record save ho gaya (Pending). Signup hotay hi active ho jayega.')
+        encodeURIComponent(
+          mailSent
+            ? `Invite save ho gaya aur ${email} ko email bhej di gayi hai.`
+            : `Invite record save ho gaya (Pending), lekin email send nahi hui (${mailErrorText}).`
+        )
     )
   } catch (err: any) {
     if (isNextRedirect(err)) throw err
@@ -449,15 +478,24 @@ export async function resendInvite(formData: FormData) {
       return redirect('/team?error=' + encodeURIComponent('Pending invite nahi mila.'))
     }
 
-    try {
-      if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
-        const adminClient = createAdminClient()
-        await adminClient.auth.admin.inviteUserByEmail(target.invited_email, {
-          data: { invited_farm_id: farm.id, invited_role: target.role },
-        })
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      return redirect(
+        '/team?error=' + encodeURIComponent('SUPABASE_SERVICE_ROLE_KEY set nahi hai.')
+      )
+    }
+
+    const siteUrl = getSiteUrl()
+    const adminClient = createAdminClient()
+    const { error: resendErr } = await adminClient.auth.admin.inviteUserByEmail(
+      target.invited_email,
+      {
+        data: { invited_farm_id: farm.id, invited_role: target.role },
+        redirectTo: `${siteUrl}/login`,
       }
-    } catch {
-      // Ignore if admin email delivery is not configured
+    )
+
+    if (resendErr) {
+      return redirect('/team?error=' + encodeURIComponent(resendErr.message))
     }
 
     await supabaseClient
