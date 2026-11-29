@@ -395,6 +395,10 @@ const dueMedicalReminders = (() => {
   const activeCount = enrichedAnimals.filter(a => a.status === 'Active').length
   const totalSelfCostBasis = selfAnimals.reduce((sum, a) => sum + (Number(a.cost_basis) || 0), 0)
 
+// Staff ko cost / break-even kabhi mat dikhao
+const safeAnimals = role === 'admin' ? enrichedAnimals : enrichedAnimals.map(a => ({ ...a, cost_basis: 0, breakEven: null }))
+const displayCostBasis = role === 'admin' ? totalSelfCostBasis : 0
+
   return (
     <div className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -450,13 +454,15 @@ const dueMedicalReminders = (() => {
             <p className="text-[11px] text-slate-400 mt-0.5">Client boarding animals</p>
           </div>
 
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-emerald-600">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Self Cost Basis</p>
-            <p className="text-2xl font-bold text-emerald-700 font-mono mt-1">
-              Rs. {totalSelfCostBasis.toLocaleString()}
-            </p>
-            <p className="text-[11px] text-slate-400 mt-0.5">Initial purchase outlay (Self)</p>
-          </div>
+                    {role === 'admin' && (
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-emerald-600">
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Self Cost Basis</p>
+              <p className="text-2xl font-bold text-emerald-700 font-mono mt-1">
+                Rs. {displayCostBasis.toLocaleString()}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">Initial purchase outlay (Self)</p>
+            </div>
+          )}
         </div>
 
         {/* Medical & Deworming Due Reminders */}
@@ -520,7 +526,7 @@ const dueMedicalReminders = (() => {
 
         {/* Client View */}
         <AnimalsClientView
-          animals={enrichedAnimals}
+          animals={safeAnimals}
           deleteAction={deleteAction}
           bulkUpdateAction={bulkUpdateAction}
           bulkImportAction={bulkImportAction}
