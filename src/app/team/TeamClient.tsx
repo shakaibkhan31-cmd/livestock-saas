@@ -282,6 +282,7 @@ export default function TeamClient({
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {filteredMembers.map((m) => {
+                          const isSelf = Boolean(m.user_id && m.user_id === currentUserId)
                         const paidThisMonth =
                           m.user_id &&
                           salaryPayments.some(
@@ -317,7 +318,7 @@ export default function TeamClient({
                                 <select
                                   name="role"
                                   defaultValue={m.role}
-                                  disabled={isPending}
+                                  disabled={isPending || isSelf}
                                   onChange={(e) => {
                                     const nextRole = e.target.value
                                     if (
@@ -360,7 +361,7 @@ export default function TeamClient({
                                   <select
                                     name="status"
                                     defaultValue={m.status === 'suspended' ? 'suspended' : 'active'}
-                                    disabled={isPending}
+                                    disabled={isPending || isSelf}
                                     onChange={(e) => {
                                       const nextStatus = e.target.value
                                       if (
@@ -401,24 +402,28 @@ export default function TeamClient({
                                   </button>
                                 </form>
                               )}
-                              <form
-                                action={(fd) => runAction(actions.removeMember, fd)}
-                                className="inline-block"
-                                onSubmit={(e) => {
-                                  if (!window.confirm('Kya aap waqai Remove karna chahte hain?')) {
-                                    e.preventDefault()
-                                  }
-                                }}
-                              >
-                                <input type="hidden" name="memberId" value={m.id} />
-                                <button
-                                  type="submit"
-                                  disabled={isPending}
-                                  className="px-2.5 py-1 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 font-medium cursor-pointer"
-                                >
-                                  {isPending ? 'Saving...' : 'Remove'}
-                                </button>
-                              </form>
+                              {isSelf ? (
+  <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-semibold text-xs">You (Admin)</span>
+) : (
+  <form
+    action={(fd) => runAction(actions.removeMember, fd)}
+    className="inline-block"
+    onSubmit={(e) => {
+      if (!window.confirm('Kya aap waqai Remove karna chahte hain?')) {
+        e.preventDefault()
+      }
+    }}
+  >
+    <input type="hidden" name="memberId" value={m.id} />
+    <button
+      type="submit"
+      disabled={isPending}
+      className="px-2.5 py-1 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 font-medium cursor-pointer"
+    >
+      {isPending ? 'Saving...' : 'Remove'}
+    </button>
+  </form>
+)}
                             </td>
                           </tr>
                         )
@@ -429,7 +434,9 @@ export default function TeamClient({
 
                 {/* Mobile Card View (no horizontal table scroll) */}
                 <div className="md:hidden divide-y divide-slate-100">
-                  {filteredMembers.map((m) => (
+                  {filteredMembers.map((m) => {
+  const isSelf = Boolean(m.user_id && m.user_id === currentUserId)
+  return (
                     <div key={m.id} className="p-4 space-y-2 text-xs">
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-sm text-slate-900">{m.name}</span>
@@ -449,26 +456,31 @@ export default function TeamClient({
                         </strong>
                       </p>
                       <div className="pt-1 flex items-center gap-2">
-                        <form
-                          action={(fd) => runAction(actions.removeMember, fd)}
-                          onSubmit={(e) => {
-                            if (!window.confirm('Kya aap waqai Remove karna chahte hain?')) {
-                              e.preventDefault()
-                            }
-                          }}
-                        >
-                          <input type="hidden" name="memberId" value={m.id} />
-                          <button
-                            type="submit"
-                            disabled={isPending}
-                            className="px-3 py-1 rounded-lg text-rose-700 bg-rose-50 border border-rose-200 font-semibold"
-                          >
-                            {isPending ? 'Saving...' : 'Remove'}
-                          </button>
-                        </form>
+                        {isSelf ? (
+  <span className="px-3 py-1 rounded-lg bg-slate-100 text-slate-600 font-semibold">You (Admin)</span>
+) : (
+  <form
+    action={(fd) => runAction(actions.removeMember, fd)}
+    onSubmit={(e) => {
+      if (!window.confirm('Kya aap waqai Remove karna chahte hain?')) {
+        e.preventDefault()
+      }
+    }}
+  >
+    <input type="hidden" name="memberId" value={m.id} />
+    <button
+      type="submit"
+      disabled={isPending}
+      className="px-3 py-1 rounded-lg text-rose-700 bg-rose-50 border border-rose-200 font-semibold"
+    >
+      {isPending ? 'Saving...' : 'Remove'}
+    </button>
+  </form>
+)}
                       </div>
                     </div>
-                  ))}
+                    )
+})}
                 </div>
               </>
             )}
