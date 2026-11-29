@@ -9,44 +9,86 @@ export default function SetPasswordPage() {
   const supabase = createClient()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [isRecovery, setIsRecovery] = useState(false)
   const [msg, setMsg] = useState('Invite verify ho raha hai...')
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
+    // Invite hai ya Password Reset? URL se pehchano
+    // Recovery link me hota hai: ?type=recovery ya #...&type=recovery
+    const search = window.location.search
+    const hash = window.location.hash
+    const recovery =
+      search.includes('type=recovery') || hash.includes('type=recovery')
+    setIsRecovery(recovery)
+    if (recovery) setMsg('Password reset link verify ho raha hai...')
+
     const init = async () => {
       // Case 1: ?code=... (PKCE verify link)
-      const code = new URLSearchParams(window.location.search).get('code')
+      const code = new URLSearchParams(search).get('code')
       if (code) {
         const { error } = await supabase.auth.exchangeCodeForSession(code)
         if (error) {
-          setMsg('Link expire ho gaya hai. Admin se dobara Invite mangwayein.')
+          setMsg(
+            recovery
+              ? 'Link expire ho gaya hai. Login page se dobara Reset Link mangwayein.'
+              : 'Link expire ho gaya hai. Admin se dobara Invite mangwayein.'
+          )
           setLoading(false)
           return
         }
       }
+
       // Case 2: #access_token=... (hash link) — supabase-js khud handle karta hai
+      // Thoda wait karo taake hash se session ban jaye
       const { data } = await supabase.auth.getSession()
       if (data.session) {
         setReady(true)
         setMsg('')
       } else {
-        setMsg('Link expire ho gaya hai. Admin se dobara Invite mangwayein.')
+        // Ek baar auth change ka bhi wait karo (hash wale case ke liye)
+        const { data: listener } = supabase.auth.onAuthStateChange(
+          (_event, session) => {
+            if (session) {
+              setReady(true)
+              setMsg('')
+              setLoading(false)
+            }
+          }
+        )
+        // 2 sec baad bhi session na aaye to expired samjho
+        setTimeout(async () => {
+          const { data: retry } = await supabase.auth.getSession()
+          if (!retry.session) {
+            setMsg(
+              recovery
+                ? 'Link expire ho gaya hai. Login page se dobara Reset Link mangwayein.'
+                : 'Link expire ho gaya hai. Admin se dobara Invite mangwayein.'
+            )
+          }
+          setLoading(false)
+        }, 2000)
+        listener.subscription.unsubscribe()
+        return
       }
       setLoading(false)
     }
     init()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (password.length < 6) return setMsg('Password kam az kam 6 characters ka ho.')
     if (password !== confirm) return setMsg('Dono password match nahi kar rahe.')
-    setLoading(true)
+    setSubmitting(true)
     const { error } = await supabase.auth.updateUser({ password })
     if (error) {
       setMsg(error.message)
-      setLoading(false)
+      setSubmitting(false)
       return
     }
     router.push('/animals')
@@ -56,27 +98,52 @@ export default function SetPasswordPage() {
   if (!ready) return <p className="p-6 text-center text-rose-600">{msg}</p>
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <form onSubmit={onSubmit} className="bg-white rounded-2xl border p-6 w-full max-w-sm space-y-3">
-        <h1 className="text-xl font-bold">Set Your Password</h1>
-        <p className="text-sm text-slate-500">Apna naya password set karein.</p>
+    <div className="min-h-screen flex items-center justify-center p-4 bg-gray-50">
+      <form onSubmit={onSubmit} className="bg-white rounded-2xl border shadow-lg p-6 w-full max-w-sm space-y-3">
+        <h1 className="text-xl font-bold">
+          {isRecovery ? 'Reset Your Password' : 'Set Your Password'}
+        </h1>
+        <p className="text-sm text-slate-500">
+          {isRecovery
+            ? 'Apna naya password set karein.'
+            : 'Apna naya password set karein taake aap farm me enter ho sakein.'}
+        </p>
+
+        <div className="relative">
+          <input
+            type={showPassword ? 'text' : 'password'}
+            placeholder="New Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="w-full border rounded-lg px-3 py-2 pr-12"
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword(!showPassword)}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-500"
+          >
+            {showPassword ? 'Hide' : 'Show'}
+          </button>
+        </div>
+
         <input
-          type="password"
-          placeholder="New Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="w-full border rounded-lg px-3 py-2"
-        />
-        <input
-          type="password"
+          type={showPassword ? 'text' : 'password'}
           placeholder="Confirm Password"
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           className="w-full border rounded-lg px-3 py-2"
         />
+
         {msg && <p className="text-sm text-rose-600">{msg}</p>}
-        <button className="w-full bg-slate-900 text-white rounded-lg py-2 font-semibold">
-          Set Password & Enter
+        <button
+          disabled={submitting}
+          className="w-full bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white rounded-lg py-2 font-semibold"
+        >
+          {submitting
+            ? 'Saving...'
+            : isRecovery
+              ? 'Reset Password & Enter'
+              : 'Set Password & Enter'}
         </button>
       </form>
     </div>

@@ -1,81 +1,36 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
-import { headers } from 'next/headers'
+import LoginForm from './LoginForm'
 
-export default function LoginPage() {
-  const handleLogin = async (formData: FormData) => {
-    'use server'
-    const email = formData.get('email') as string
-    const password = formData.get('password') as string
-    const supabase = await createClient()
-    const headersList = await headers()
-    const host = headersList.get('host') || 'livestock-saas.vercel.app'
-    const protocol = host.includes('localhost') ? 'http' : 'https'
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ message?: string }>
+}) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
 
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) {
-      return redirect(`${protocol}://${host}/login?message=${encodeURIComponent(error.message)}`)
-    }
-
-    return redirect(`${protocol}://${host}/`)
+  // Pehle se login hai to seedha dashboard
+  if (user) {
+    redirect('/')
   }
 
-  const handleSignup = async (formData: FormData) => {
-    'use server'
-    const email = formData.get('email') as string
-    const password = formData.get('password') as string
-    const supabase = await createClient()
-    const headersList = await headers()
-    const host = headersList.get('host') || 'livestock-saas.vercel.app'
-    const protocol = host.includes('localhost') ? 'http' : 'https'
-
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo: `${protocol}://${host}/auth/callback`,
-      },
-    })
-
-    if (error) {
-      return redirect(`${protocol}://${host}/login?message=${encodeURIComponent(error.message)}`)
-    }
-
-    return redirect(`${protocol}://${host}/login?message=${encodeURIComponent('Check email to continue sign in process')}`)
-  }
+  const params = await searchParams
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen py-2 bg-gray-50">
-      <div className="p-8 bg-white rounded-lg shadow-md w-96">
-        <h1 className="mb-6 text-2xl font-bold text-center text-gray-800">BAA BAA Shed SaaS</h1>
-        <form className="flex flex-col gap-4">
-          <input
-            name="email"
-            type="email"
-            placeholder="Email address"
-            required
-            className="px-4 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-          />
-          <input
-            name="password"
-            type="password"
-            placeholder="Password"
-            required
-            className="px-4 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-green-500"
-          />
-          <button
-            formAction={handleLogin}
-            className="py-2 text-white bg-green-600 rounded-md hover:bg-green-700 transition"
-          >
-            Sign In
-          </button>
-          <button
-            formAction={handleSignup}
-            className="py-2 text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200 transition"
-          >
-            Sign Up
-          </button>
-        </form>
+    <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4 py-8">
+      <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-lg">
+        <div className="mb-6 text-center">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-green-100 text-3xl">
+            🐑
+          </div>
+          <h1 className="text-2xl font-bold text-gray-900">BAA BAA Shed</h1>
+          <p className="mt-1 text-sm text-gray-500">
+            Apne farm ka dashboard kholne ke liye login karein
+          </p>
+        </div>
+
+        <LoginForm message={params.message} />
       </div>
     </div>
   )
