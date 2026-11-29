@@ -151,7 +151,21 @@ export default async function AnimalsMasterPage({
   sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7)
   const sevenDaysStr = sevenDaysFromNow.toISOString().split('T')[0]
 
-  const dueMedicalReminders = (medicalLogs || [])
+const dueMedicalReminders = (() => {
+  // 1. Har janwar + dawai ka sirf LATEST record rakho, purane ignore karo
+  const latestByKey = new Map<string, any>()
+  ;(medicalLogs || []).forEach(m => {
+    if (!m.next_due_date) return
+    const key = `${m.animal_id}__${m.treatment_type}__${m.medicine_name}`
+    const existing = latestByKey.get(key)
+    const dueStr = String(m.next_due_date).split('T')[0]
+    if (!existing || dueStr > String(existing.next_due_date).split('T')[0]) {
+      latestByKey.set(key, m)
+    }
+  })
+
+  // 2. Ab sirf latest wali se reminder banao
+  return Array.from(latestByKey.values())
     .filter(m => {
       const ani = animalMapById[m.animal_id]
       if (!ani || ani.status !== 'Active' || !m.next_due_date) return false
@@ -172,6 +186,7 @@ export default async function AnimalsMasterPage({
         isOverdue: dueStr < todayStr,
       }
     })
+})()
 
   // 1. Delete Single Animal
   const deleteAction = async (formData: FormData) => {
