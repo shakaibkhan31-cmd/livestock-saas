@@ -39,13 +39,12 @@ export async function getUserFarmAndRole() {
     }
   }
 
-  // 2. Check farm_users membership
+  // 2. Check farm_users membership - FIXED: joined_at hataya
   const { data: memberships } = await supabase
     .from('farm_users')
     .select('farm_id, role, status, farms!inner(id, farm_name)')
     .eq('user_id', user.id)
     .neq('status', 'left')
-    .order('joined_at', { ascending: false })
     .limit(1)
 
   const membership = memberships?.[0] || null
