@@ -113,6 +113,23 @@ export default async function TeamManagementPage({
     }
   })
 
+  if (!members.some((m) => m.user_id === user.id)) {
+    members.unshift({
+      id: 'owner-' + user.id,
+      user_id: user.id,
+      invited_email: user.email || null,
+      name: user.user_metadata?.full_name || 'Farm Owner',
+      email: user.email || '',
+      role: 'admin',
+      status: 'active',
+      job_title: 'Owner',
+      monthly_salary: 0,
+      daily_wage: 0,
+      phone: null,
+      joined_at: null,
+    })
+  }
+
   const writeAudit = async (dbClient: any, actorId: string, actionType: string, summary: string) => {
     await dbClient.from('farm_activity_logs').insert([
       {
