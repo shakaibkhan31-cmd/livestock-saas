@@ -131,14 +131,18 @@ export default async function TeamManagementPage({
   }
 
   const writeAudit = async (dbClient: any, actorId: string, actionType: string, summary: string) => {
-    await dbClient.from('farm_activity_logs').insert([
-      {
-        farm_id: farm.id,
-        actor_user_id: actorId,
-        action_type: actionType,
-        summary,
-      },
-    ])
+    try {
+      await dbClient.from('farm_activity_logs').insert([
+        {
+          farm_id: farm.id,
+          actor_user_id: actorId,
+          action_type: actionType,
+          summary,
+        },
+      ])
+    } catch {
+      // Do not crash main action if audit log table/policy is unavailable
+    }
   }
 
   const verifyAdminAction = async () => {
@@ -169,115 +173,188 @@ export default async function TeamManagementPage({
 
   const saveMember = async (formData: FormData) => {
     'use server'
-    const gate = await verifyAdminAction()
-    if (!gate.ok) return redirect(gate.redirectTo)
+    try {
+      const gate = await verifyAdminAction()
+      if (!gate.ok) return redirect(gate.redirectTo)
 
-    const email = ((formData.get('email') as string) || '').trim().toLowerCase()
-    if (!email || !EMAIL_REGEX.test(email)) {
-      return redirect('/team?error=' + encodeURIComponent('Valid email daalo.'))
-    }
-    if (gate.currentUser.email && email === gate.currentUser.email.toLowerCase()) {
-      return redirect('/team?error=' + encodeURIComponent('Aap khud ka email add nahi kar sakte.'))
-    }
+      const email = ((formData.get('email') as string) || '').trim().toLowerCase()
+      if (!email || !EMAIL_REGEX.test(email)) {
+        return redirect('/team?error=' + encodeURIComponent('Valid email daalo.'))
+      }
+      if (gate.currentUser.email && email === gate.currentUser.email.toLowerCase()) {
+        return redirect('/team?error=' + encodeURIComponent('Aap khud ka email add nahi kar sakte.'))
+      }
 
-    const memberRole = sanitizeRole(formData.get('role'))
-    const jobTitle = ((formData.get('job_title') as string) || 'Feeder').trim()
-    const monthlySalary = Math.max(0, Number(formData.get('monthly_salary')) || 0)
-    const dailyWage = Math.max(0, Number(formData.get('daily_wage')) || 0)
-    const phone = ((formData.get('phone') as string) || '').trim() || null
+      const memberRole = sanitizeRole(formData.get('role'))
+      const jobTitle = ((formData.get('job_title') as string) || 'Feeder').trim()
+      const monthlySalary = Math.max(0, Number(formData.get('monthly_salary')) || 0)
+      const dailyWage = Math.max(0, Number(formData.get('daily_wage')) || 0)
+      const phone = ((formData.get('phone') as string) || '').trim() || null
 
-    if (monthlySalary <= 0 && dailyWage <= 0) {
-      return redirect(
-        '/team?error=' + encodeURIComponent('Monthly Salary ya Daily Wage me se kam az kam aik daalo.')
-      )
-    }
+      if (monthlySalary <= 0 && dailyWage <= 0) {
+        return redirect(
+          '/team?error=' + encodeURIComponent('Monthly Salary ya Daily Wage me se kam az kam aik daalo.')
+        )
+      }
 
-    const supabaseClient = await createClient()
+      const supabaseClient = await createClient()
 
-    const { data: matchedProfile } = await supabaseClient
-      .from('profiles')
-      .select('id, email')
-      .ilike('email', email)
-      .maybeSingle()
+      let matchedProfileId: string | null = null
+      const { data: matchedProfile, error: profileErr } = await supabaseClient
+        .from('profiles')
+        .select('id, email')
+        .ilike('email', email)
+        .limit(1)
 
-    // Check if a pending invite row already exists for this email
-    const { data: pendingInviteRow } = await supabaseClient
-      .from('farm_users')
-      .select('id, role')
-      .eq('farm_id', farm.id)
-      .ilike('invited_email', email)
-      .eq('status', 'invited')
-      .maybeSingle()
+      if (!profileErr && matchedProfile && matchedProfile.length > 0) {
+        matchedProfileId = matchedProfile[0].id
+      }
 
-    if (matchedProfile?.id) {
-      const { data: existingByUserId } = await supabaseClient
+      const { data: pendingRows } = await supabaseClient
         .from('farm_users')
         .select('id, role')
         .eq('farm_id', farm.id)
-        .eq('user_id', matchedProfile.id)
-        .maybeSingle()
+        .ilike('invited_email', email)
+        .eq('status', 'invited')
+        .limit(1)
 
-      const targetRow = existingByUserId || pendingInviteRow
+      const pendingInviteRow = pendingRows?.[0] || null
 
-      if (targetRow) {
-        if (targetRow.role === 'admin' && memberRole !== 'admin') {
-          if (matchedProfile.id === gate.currentUser.id) {
-            return redirect(
-              '/team?error=' + encodeURIComponent('Aap khud ko staff demote nahi kar sakte.')
-            )
+      if (matchedProfileId) {
+        const { data: existingRows } = await supabaseClient
+          .from('farm_users')
+          .select('id, role')
+          .eq('farm_id', farm.id)
+          .eq('user_id', matchedProfileId)
+          .limit(1)
+
+        const targetRow = existingRows?.[0] || pendingInviteRow
+
+        if (targetRow) {
+          if (targetRow.role === 'admin' && memberRole !== 'admin') {
+            if (matchedProfileId === gate.currentUser.id) {
+              return redirect(
+                '/team?error=' + encodeURIComponent('Aap khud ko staff demote nahi kar sakte.')
+              )
+            }
+            const { count } = await supabaseClient
+              .from('farm_users')
+              .select('id', { count: 'exact', head: true })
+              .eq('farm_id', farm.id)
+              .eq('role', 'admin')
+              .eq('status', 'active')
+
+            if ((count || 0) <= 1) {
+              return redirect(
+                '/team?error=' +
+                  encodeURIComponent(
+                    'Aakhri Admin ko demote nahi kar sakte. Pehle kisi aur ko Admin banao.'
+                  )
+              )
+            }
           }
-          const { count } = await supabaseClient
+
+          // Convert pending row or update existing member row (no duplicate row)
+          const { error: updErr } = await supabaseClient
             .from('farm_users')
-            .select('id', { count: 'exact', head: true })
+            .update({
+              user_id: matchedProfileId,
+              invited_email: email,
+              role: memberRole,
+              status: 'active',
+              joined_at: new Date().toISOString(),
+              job_title: jobTitle,
+              monthly_salary: monthlySalary,
+              daily_wage: dailyWage,
+              phone,
+            })
+            .eq('id', targetRow.id)
             .eq('farm_id', farm.id)
-            .eq('role', 'admin')
-            .eq('status', 'active')
 
-          if ((count || 0) <= 1) {
-            return redirect(
-              '/team?error=' +
-                encodeURIComponent(
-                  'Aakhri Admin ko demote nahi kar sakte. Pehle kisi aur ko Admin banao.'
-                )
-            )
-          }
+          if (updErr) return redirect('/team?error=' + encodeURIComponent(updErr.message))
+          await writeAudit(
+            supabaseClient,
+            gate.currentUser.id,
+            'role_update',
+            `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ko ${memberRole} update/activate kiya`
+          )
+          return redirect('/team?msg=' + encodeURIComponent('Team member updated successfully.'))
         }
 
-        // Convert pending row or update existing member row (no duplicate row)
-        const { error: updErr } = await supabaseClient
-          .from('farm_users')
-          .update({
-            user_id: matchedProfile.id,
+        const { error: insErr } = await supabaseClient.from('farm_users').insert([
+          {
+            farm_id: farm.id,
+            user_id: matchedProfileId,
             invited_email: email,
             role: memberRole,
             status: 'active',
             joined_at: new Date().toISOString(),
+            invited_by: gate.currentUser.id,
             job_title: jobTitle,
             monthly_salary: monthlySalary,
             daily_wage: dailyWage,
             phone,
-          })
-          .eq('id', targetRow.id)
-          .eq('farm_id', farm.id)
+          },
+        ])
 
-        if (updErr) return redirect('/team?error=' + encodeURIComponent(updErr.message))
+        if (insErr) return redirect('/team?error=' + encodeURIComponent(insErr.message))
         await writeAudit(
           supabaseClient,
           gate.currentUser.id,
-          'role_update',
-          `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ko ${memberRole} update/activate kiya`
+          'member_add',
+          `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ko ${memberRole} add kiya`
         )
-        return redirect('/team?msg=' + encodeURIComponent('Team member updated successfully.'))
+        return redirect('/team?msg=' + encodeURIComponent('Team member added successfully.'))
       }
 
-      const { error: insErr } = await supabaseClient.from('farm_users').insert([
+      // User has not signed up yet -> send/resend Auth invite if configured
+      try {
+        if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+          const adminClient = createAdminClient()
+          await adminClient.auth.admin.inviteUserByEmail(email, {
+            data: { invited_farm_id: farm.id, invited_role: memberRole },
+          })
+        }
+      } catch {
+        // Fallback gracefully if SMTP/admin invite is not configured
+      }
+
+      // Fix 3C: If already in pending invites, update existing row instead of throwing duplicate key error
+      if (pendingInviteRow) {
+        const { error: updPendingErr } = await supabaseClient
+          .from('farm_users')
+          .update({
+            role: memberRole,
+            job_title: jobTitle,
+            monthly_salary: monthlySalary,
+            daily_wage: dailyWage,
+            phone,
+            invited_at: new Date().toISOString(),
+            invited_by: gate.currentUser.id,
+          })
+          .eq('id', pendingInviteRow.id)
+          .eq('farm_id', farm.id)
+
+        if (updPendingErr) {
+          return redirect('/team?error=' + encodeURIComponent(updPendingErr.message))
+        }
+        await writeAudit(
+          supabaseClient,
+          gate.currentUser.id,
+          'member_invite_resend',
+          `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ka pending invite update/resend kiya`
+        )
+        return redirect('/team?msg=' + encodeURIComponent('Invite updated / resent.'))
+      }
+
+      const { error: inviteErr } = await supabaseClient.from('farm_users').insert([
         {
           farm_id: farm.id,
-          user_id: matchedProfile.id,
+          user_id: null,
           invited_email: email,
           role: memberRole,
-          status: 'active',
-          joined_at: new Date().toISOString(),
+          status: 'invited',
+          invited_at: new Date().toISOString(),
           invited_by: gate.currentUser.id,
           job_title: jobTitle,
           monthly_salary: monthlySalary,
@@ -286,83 +363,22 @@ export default async function TeamManagementPage({
         },
       ])
 
-      if (insErr) return redirect('/team?error=' + encodeURIComponent(insErr.message))
+      if (inviteErr) return redirect('/team?error=' + encodeURIComponent(inviteErr.message))
       await writeAudit(
         supabaseClient,
         gate.currentUser.id,
-        'member_add',
-        `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ko ${memberRole} add kiya`
+        'member_invite',
+        `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ko ${memberRole} invite bheja`
       )
-      return redirect('/team?msg=' + encodeURIComponent('Team member added successfully.'))
-    }
-
-    // User has not signed up yet -> send/resend Auth invite if configured
-    try {
-      if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
-        const adminClient = createAdminClient()
-        await adminClient.auth.admin.inviteUserByEmail(email, {
-          data: { invited_farm_id: farm.id, invited_role: memberRole },
-        })
-      }
-    } catch {
-      // Fallback gracefully if SMTP/admin invite is not configured
-    }
-
-    // Fix 3C: If already in pending invites, update existing row instead of throwing duplicate key error
-    if (pendingInviteRow) {
-      const { error: updPendingErr } = await supabaseClient
-        .from('farm_users')
-        .update({
-          role: memberRole,
-          job_title: jobTitle,
-          monthly_salary: monthlySalary,
-          daily_wage: dailyWage,
-          phone,
-          invited_at: new Date().toISOString(),
-          invited_by: gate.currentUser.id,
-        })
-        .eq('id', pendingInviteRow.id)
-        .eq('farm_id', farm.id)
-
-      if (updPendingErr) {
-        return redirect('/team?error=' + encodeURIComponent(updPendingErr.message))
-      }
-      await writeAudit(
-        supabaseClient,
-        gate.currentUser.id,
-        'member_invite_resend',
-        `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ka pending invite update/resend kiya`
+      return redirect(
+        '/team?msg=' +
+          encodeURIComponent('Invite record save ho gaya (Pending). Signup hotay hi active ho jayega.')
       )
-      return redirect('/team?msg=' + encodeURIComponent('Invite updated / resent.'))
+    } catch (err: any) {
+      return redirect(
+        '/team?error=' + encodeURIComponent(err?.message || 'Unexpected error while saving member.')
+      )
     }
-
-    const { error: inviteErr } = await supabaseClient.from('farm_users').insert([
-      {
-        farm_id: farm.id,
-        user_id: null,
-        invited_email: email,
-        role: memberRole,
-        status: 'invited',
-        invited_at: new Date().toISOString(),
-        invited_by: gate.currentUser.id,
-        job_title: jobTitle,
-        monthly_salary: monthlySalary,
-        daily_wage: dailyWage,
-        phone,
-      },
-    ])
-
-    if (inviteErr) return redirect('/team?error=' + encodeURIComponent(inviteErr.message))
-    await writeAudit(
-      supabaseClient,
-      gate.currentUser.id,
-      'member_invite',
-      `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ko ${memberRole} invite bheja`
-    )
-    return redirect(
-      '/team?msg=' +
-        encodeURIComponent('Invite record save ho gaya (Pending). Signup hotay hi active ho jayega.')
-    )
   }
 
   const updateMemberInline = async (formData: FormData) => {
