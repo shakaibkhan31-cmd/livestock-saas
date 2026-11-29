@@ -8,10 +8,12 @@ import {
   formatDateDDMMYYYY,
 } from '@/utils/breakeven'
 import {
+  applyLedgerEntryToOperatingCash,
   applyMortalityEmergencyClaim,
   applySaleProceedsSplitToWallets,
   computeSaleProceedsSplit,
   ensureDefaultWallets,
+  voidLinkedWalletEntriesByReferenceKeys,
 } from '@/utils/wallets'
 
 function isVoidText(val?: string | null): boolean {
@@ -257,45 +259,83 @@ export default async function AnimalDetailPage({
     return redirect(`/animals/${id}`)
   }
 
-  // 4. Server Action: Add Financial Transaction
-  const addFinancialLog = async (formData: FormData) => {
-    'use server'
-    const entry_type = formData.get('entry_type') as string
-    const category = formData.get('category') as string
-    const amount = formData.get('amount') as string
-    const transaction_date = formData.get('transaction_date') as string
-    const notes = formData.get('notes') as string
+  // 4. Server Action: Add Financial Transaction + Operating Cash Sync
+const addFinancialLog = async (formData: FormData) => {
+  'use server'
+  const entry_type = formData.get('entry_type') as string
+  const category = formData.get('category') as string
+  const amount = formData.get('amount') as string
+  const transaction_date = formData.get('transaction_date') as string
+  const notes = formData.get('notes') as string
+  const parsedAmount = parseFloat(amount) || 0
+  const txnDate = transaction_date || new Date().toISOString().split('T')[0]
 
-    const supabaseClient = await createClient()
-    const { error } = await supabaseClient.from('animal_financial_logs').insert([{
+  const supabaseClient = await createClient()
+
+  // 1. Ledger me entry - usi animal pe
+  const { data: inserted, error } = await supabaseClient
+    .from('animal_financial_logs')
+    .insert([{
       animal_id: id,
       farm_id: farm.id,
       entry_type,
       category,
-      amount: parseFloat(amount),
-      transaction_date: transaction_date || new Date().toISOString().split('T')[0],
+      amount: parsedAmount,
+      transaction_date: txnDate,
       notes: notes || null,
     }])
+    .select('id')
+    .single()
 
-    if (error) return redirect(`/animals/${id}?error=${encodeURIComponent(error.message)}`)
-    return redirect(`/animals/${id}`)
+  if (error) return redirect(`/animals/${id}?error=${encodeURIComponent(error.message)}`)
+
+  // 2. Operating Cash sync - VOID ko chhor ke
+  if (!isVoidText(notes) && parsedAmount > 0 && inserted?.id) {
+    try {
+      await applyLedgerEntryToOperatingCash({
+        supabase: supabaseClient,
+        farmId: farm.id,
+        ledgerId: inserted.id,
+        animalId: id,
+        tagId: animal.tag_id,
+        entryType: entry_type,
+        category,
+        amount: parsedAmount,
+        txnDate,
+        notes,
+      })
+    } catch (e: any) {
+      return redirect(`/animals/${id}?error=${encodeURIComponent(e.message || 'Wallet sync failed')}`)
+    }
   }
 
-  // 5. Server Action: Delete Financial Transaction
-  const deleteFinancialLog = async (formData: FormData) => {
-    'use server'
-    const finId = formData.get('finId') as string
-    const supabaseClient = await createClient()
+  return redirect(`/animals/${id}`)
+}
 
-    const { error } = await supabaseClient
-      .from('animal_financial_logs')
-      .delete()
-      .eq('id', finId)
-      .eq('animal_id', id)
+// 5. Server Action: Delete Financial Transaction + Wallet Reverse
+const deleteFinancialLog = async (formData: FormData) => {
+  'use server'
+  const finId = formData.get('finId') as string
+  const supabaseClient = await createClient()
 
-    if (error) return redirect(`/animals/${id}?error=${encodeURIComponent(error.message)}`)
-    return redirect(`/animals/${id}`)
-  }
+  const { error } = await supabaseClient
+    .from('animal_financial_logs')
+    .delete()
+    .eq('id', finId)
+    .eq('animal_id', id)
+
+  if (error) return redirect(`/animals/${id}?error=${encodeURIComponent(error.message)}`)
+
+  // Ledger delete hua to uska wallet wala hissa VOID karo - paisa wapas aa jayega
+  await voidLinkedWalletEntriesByReferenceKeys({
+    supabase: supabaseClient,
+    farmId: farm.id,
+    referenceKeys: [`LEDGER_TXN:${finId}`],
+    voidReason: `Ledger entry deleted (${animal.tag_id})`,
+  })
+
+  return redirect(`/animals/${id}`)
+}
 
   // 6. Server Action: Add Medical / Vaccination Log
   const addMedicalLog = async (formData: FormData) => {

@@ -783,3 +783,71 @@ export async function applyMortalityEmergencyClaim({
     newEmergencyBalance,
   }
 }
+
+// Ledger Entry -> Operating Cash sync
+// Expense => OUT from OPERATING_CASH, Revenue => IN to OPERATING_CASH
+export async function applyLedgerEntryToOperatingCash({
+  supabase, farmId, ledgerId, animalId, tagId, entryType, category, amount, txnDate, notes,
+}: {
+  supabase: SupabaseClient
+  farmId: string
+  ledgerId: string
+  animalId: string
+  tagId: string
+  entryType: string
+  category: string
+  amount: number
+  txnDate: string
+  notes?: string | null
+}): Promise<number> {
+  const safeAmount = Math.max(0, Number(amount) || 0)
+  if (safeAmount <= 0) return 0
+
+  const wallets = await ensureDefaultWallets(supabase, farmId)
+  const operatingWallet = wallets.find(w => w.wallet_type === 'OPERATING_CASH')
+  if (!operatingWallet) return 0
+
+  // Double-entry rokne ke liye - agar pehle se hai to dobara mat daalo
+  const refKey = `LEDGER_TXN:${ledgerId}`
+  const { data: existing } = await supabase
+    .from('wallet_transactions')
+    .select('id, notes, source_type')
+    .eq('farm_id', farmId)
+    .eq('reference_key', refKey)
+    .maybeSingle()
+
+  if (existing && !isVoidWalletRow(existing)) return Number(operatingWallet.current_balance || 0)
+
+  const isExpense = entryType === 'Expense'
+
+  // SQL constraint me sirf ye allowed hain, is liye category ke hisaab se map karo
+  // LEDGER_ENTRY use nahi kar sakte - wo allowed list me nahi hai
+  const catLower = (category || '').toLowerCase()
+  let mappedSourceType = 'ADJUSTMENT'
+  if (isExpense) {
+    if (catLower.includes('feed') || catLower.includes('ration')) mappedSourceType = 'FEED_EXPENSE'
+    else mappedSourceType = 'DAILY_EXPENSE'
+  } else {
+    if (catLower.includes('palai')) mappedSourceType = 'PALAI_PAYMENT'
+    else if (catLower.includes('sale') || catLower.includes('qurbani')) mappedSourceType = 'ANIMAL_SALE'
+    else if (catLower.includes('milk') || catLower.includes('manure') || catLower.includes('khad') || catLower.includes('egg')) mappedSourceType = 'MILK_MANURE'
+    else mappedSourceType = 'ADJUSTMENT'
+  }
+
+  const { error } = await supabase.from('wallet_transactions').insert([{
+    farm_id: farmId,
+    wallet_id: operatingWallet.id,
+    animal_id: animalId,
+    reference_key: refKey,
+    entry_type: isExpense ? 'OUT' : 'IN',
+    amount: safeAmount,
+    source_type: mappedSourceType,
+    txn_date: txnDate,
+    notes: `[LEDGER | ${tagId}] ${entryType} - ${category} Rs. ${safeAmount.toLocaleString()}${notes ? ` - ${notes}` : ''}`,
+  }])
+
+  if (error) throw new Error(`Operating Cash sync failed: ${error.message}`)
+
+  // Balance trigger khud bhi update karega, ye double safety hai
+  return await recalculateWalletBalance(supabase, farmId, operatingWallet.id)
+}
