@@ -527,6 +527,7 @@ const displayCostBasis = role === 'admin' ? totalSelfCostBasis : 0
         {/* Client View */}
         <AnimalsClientView
           animals={safeAnimals}
+          role={role}
           deleteAction={deleteAction}
           bulkUpdateAction={bulkUpdateAction}
           bulkImportAction={bulkImportAction}

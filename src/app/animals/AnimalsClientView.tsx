@@ -24,6 +24,7 @@ export interface AnimalItem {
 
 interface AnimalsClientViewProps {
   animals: AnimalItem[]
+  role: string
   deleteAction: (formData: FormData) => Promise<void>
   bulkUpdateAction: (formData: FormData) => Promise<void>
   bulkImportAction: (formData: FormData) => Promise<void>
@@ -45,12 +46,14 @@ export function getSpeciesEmoji(species?: string | null): string {
 
 export default function AnimalsClientView({
   animals,
+  role,
   deleteAction,
   bulkUpdateAction,
   bulkImportAction,
   bulkWeightLogAction,
   recordSaleAction,
 }: AnimalsClientViewProps) {
+  const isAdmin = role === 'admin'
   const [searchQuery, setSearchQuery] = useState('')
   const [filterOwnership, setFilterOwnership] = useState('All')
   const [filterSpecies, setFilterSpecies] = useState('All')
@@ -446,12 +449,14 @@ export default function AnimalsClientView({
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
-                      <p className="text-[10px] uppercase font-semibold text-slate-400">Cost Basis</p>
-                      <p className="text-xs font-mono font-bold text-slate-900">
-                        Rs. {Number(animal.cost_basis || 0).toLocaleString()}
-                      </p>
-                    </div>
+                    {isAdmin && (
+  <div className="text-right shrink-0">
+    <p className="text-[10px] uppercase font-semibold text-slate-400">Cost Basis</p>
+    <p className="text-xs font-mono font-bold text-slate-900">
+      Rs. {Number(animal.cost_basis || 0).toLocaleString()}
+    </p>
+  </div>
+)}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
@@ -465,7 +470,7 @@ export default function AnimalsClientView({
                       {animal.ownership} {animal.client_name ? `(${animal.client_name})` : ''}
                     </span>
 
-                    {isSelf && animal.breakEven && (
+                    {isAdmin && isSelf && animal.breakEven && (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-slate-900 text-amber-300">
                           BE: Rs. {animal.breakEven.breakEvenToday.toLocaleString()}
@@ -480,7 +485,7 @@ export default function AnimalsClientView({
                   </div>
 
                   <div className="flex items-center justify-end gap-2 pt-1">
-                    {isSelf && animal.status === 'Active' && (
+                    {isAdmin && isSelf && animal.status === 'Active' && (
                       <button
                         type="button"
                         onClick={() => {
@@ -537,9 +542,9 @@ export default function AnimalsClientView({
                 <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Animal / Tag ID</th>
                 <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Species &amp; Breed</th>
                 <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Ownership</th>
-                <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Break-Even (Self)</th>
+                {isAdmin && <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Break-Even (Self)</th>}
                 <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Status</th>
-                <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Cost Basis</th>
+                {isAdmin && <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Cost Basis</th>}
                 <th className="px-5 py-3.5 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
@@ -599,6 +604,7 @@ export default function AnimalsClientView({
                           {animal.ownership} {animal.client_name ? `(${animal.client_name})` : ''}
                         </span>
                       </td>
+                      {isAdmin && (
                       <td className="px-5 py-4 whitespace-nowrap">
                         {isSelf && animal.breakEven ? (
                           <div className="space-y-1">
@@ -621,6 +627,7 @@ export default function AnimalsClientView({
                           <span className="text-xs text-slate-400">—</span>
                         )}
                       </td>
+                      )}
                       <td className="px-5 py-4 whitespace-nowrap">
                         <span className={`inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-full border ${
                           animal.status === 'Sold'
@@ -632,11 +639,12 @@ export default function AnimalsClientView({
                           {animal.status}
                         </span>
                       </td>
+                      {isAdmin && (
                       <td className="px-5 py-4 whitespace-nowrap text-sm font-semibold text-slate-900">
                         Rs. {Number(animal.cost_basis || 0).toLocaleString()}
-                      </td>
+                      </td>)}
                       <td className="px-5 py-4 whitespace-nowrap text-right text-sm font-medium space-x-1.5">
-                        {isSelf && animal.status === 'Active' && (
+                        {isAdmin && isSelf && animal.status === 'Active' && (
                           <button
                             type="button"
                             onClick={() => {
