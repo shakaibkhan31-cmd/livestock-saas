@@ -19,6 +19,11 @@ function sanitizeRole(raw: unknown): 'admin' | 'staff' {
   return raw === 'admin' ? 'admin' : 'staff'
 }
 
+function isNextRedirect(err: unknown): boolean {
+  const digest = (err as { digest?: string } | null)?.digest
+  return typeof digest === 'string' && digest.startsWith('NEXT_REDIRECT')
+}
+
 export default async function TeamManagementPage({
   searchParams,
 }: {
@@ -55,7 +60,7 @@ export default async function TeamManagementPage({
   ] = await Promise.all([
     supabase
       .from('farm_users')
-      .select('*, profiles!left(email, full_name)')
+      .select('*')
       .eq('farm_id', farm.id)
       .order('joined_at', { ascending: false }),
     supabase
@@ -90,11 +95,11 @@ export default async function TeamManagementPage({
   ])
 
   const members: TeamMemberRow[] = (rawMembers || []).map((m: any) => {
-    const profile = Array.isArray(m.profiles) ? m.profiles[0] : m.profiles
-    const resolvedEmail = profile?.email || m.invited_email || 'Pending Email'
+    const isCurrentUser = Boolean(m.user_id && m.user_id === user.id)
+    const resolvedEmail =
+      m.invited_email || (isCurrentUser && user.email) || 'Pending Email'
     const resolvedName =
-      profile?.full_name ||
-      (m.user_id === user.id && user.user_metadata?.full_name) ||
+      (isCurrentUser && user.user_metadata?.full_name) ||
       (resolvedEmail.includes('@') ? resolvedEmail.split('@')[0] : 'Team Member')
 
     return {
@@ -173,16 +178,24 @@ export default async function TeamManagementPage({
 
   const saveMember = async (formData: FormData) => {
     'use server'
+    let redirectTarget = '/team?msg=' + encodeURIComponent('Team member saved.')
+
     try {
       const gate = await verifyAdminAction()
-      if (!gate.ok) return redirect(gate.redirectTo)
+      if (!gate.ok) {
+        redirectTarget = gate.redirectTo
+        return redirect(redirectTarget)
+      }
 
       const email = ((formData.get('email') as string) || '').trim().toLowerCase()
       if (!email || !EMAIL_REGEX.test(email)) {
-        return redirect('/team?error=' + encodeURIComponent('Valid email daalo.'))
+        redirectTarget = '/team?error=' + encodeURIComponent('Valid email daalo.')
+        return redirect(redirectTarget)
       }
       if (gate.currentUser.email && email === gate.currentUser.email.toLowerCase()) {
-        return redirect('/team?error=' + encodeURIComponent('Aap khud ka email add nahi kar sakte.'))
+        redirectTarget =
+          '/team?error=' + encodeURIComponent('Aap khud ka email add nahi kar sakte.')
+        return redirect(redirectTarget)
       }
 
       const memberRole = sanitizeRole(formData.get('role'))
@@ -192,22 +205,27 @@ export default async function TeamManagementPage({
       const phone = ((formData.get('phone') as string) || '').trim() || null
 
       if (monthlySalary <= 0 && dailyWage <= 0) {
-        return redirect(
-          '/team?error=' + encodeURIComponent('Monthly Salary ya Daily Wage me se kam az kam aik daalo.')
-        )
+        redirectTarget =
+          '/team?error=' +
+          encodeURIComponent('Monthly Salary ya Daily Wage me se kam az kam aik daalo.')
+        return redirect(redirectTarget)
       }
 
       const supabaseClient = await createClient()
 
       let matchedProfileId: string | null = null
-      const { data: matchedProfile, error: profileErr } = await supabaseClient
-        .from('profiles')
-        .select('id, email')
-        .ilike('email', email)
-        .limit(1)
+      try {
+        const { data: matchedProfile } = await supabaseClient
+          .from('profiles')
+          .select('id, email')
+          .ilike('email', email)
+          .limit(1)
 
-      if (!profileErr && matchedProfile && matchedProfile.length > 0) {
-        matchedProfileId = matchedProfile[0].id
+        if (matchedProfile && matchedProfile.length > 0) {
+          matchedProfileId = matchedProfile[0].id
+        }
+      } catch {
+        matchedProfileId = null
       }
 
       const { data: pendingRows } = await supabaseClient
@@ -233,9 +251,9 @@ export default async function TeamManagementPage({
         if (targetRow) {
           if (targetRow.role === 'admin' && memberRole !== 'admin') {
             if (matchedProfileId === gate.currentUser.id) {
-              return redirect(
+              redirectTarget =
                 '/team?error=' + encodeURIComponent('Aap khud ko staff demote nahi kar sakte.')
-              )
+              return redirect(redirectTarget)
             }
             const { count } = await supabaseClient
               .from('farm_users')
@@ -245,16 +263,15 @@ export default async function TeamManagementPage({
               .eq('status', 'active')
 
             if ((count || 0) <= 1) {
-              return redirect(
+              redirectTarget =
                 '/team?error=' +
-                  encodeURIComponent(
-                    'Aakhri Admin ko demote nahi kar sakte. Pehle kisi aur ko Admin banao.'
-                  )
-              )
+                encodeURIComponent(
+                  'Aakhri Admin ko demote nahi kar sakte. Pehle kisi aur ko Admin banao.'
+                )
+              return redirect(redirectTarget)
             }
           }
 
-          // Convert pending row or update existing member row (no duplicate row)
           const { error: updErr } = await supabaseClient
             .from('farm_users')
             .update({
@@ -271,14 +288,18 @@ export default async function TeamManagementPage({
             .eq('id', targetRow.id)
             .eq('farm_id', farm.id)
 
-          if (updErr) return redirect('/team?error=' + encodeURIComponent(updErr.message))
+          if (updErr) {
+            redirectTarget = '/team?error=' + encodeURIComponent(updErr.message)
+            return redirect(redirectTarget)
+          }
           await writeAudit(
             supabaseClient,
             gate.currentUser.id,
             'role_update',
             `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ko ${memberRole} update/activate kiya`
           )
-          return redirect('/team?msg=' + encodeURIComponent('Team member updated successfully.'))
+          redirectTarget = '/team?msg=' + encodeURIComponent('Team member updated successfully.')
+          return redirect(redirectTarget)
         }
 
         const { error: insErr } = await supabaseClient.from('farm_users').insert([
@@ -297,17 +318,20 @@ export default async function TeamManagementPage({
           },
         ])
 
-        if (insErr) return redirect('/team?error=' + encodeURIComponent(insErr.message))
+        if (insErr) {
+          redirectTarget = '/team?error=' + encodeURIComponent(insErr.message)
+          return redirect(redirectTarget)
+        }
         await writeAudit(
           supabaseClient,
           gate.currentUser.id,
           'member_add',
           `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ko ${memberRole} add kiya`
         )
-        return redirect('/team?msg=' + encodeURIComponent('Team member added successfully.'))
+        redirectTarget = '/team?msg=' + encodeURIComponent('Team member added successfully.')
+        return redirect(redirectTarget)
       }
 
-      // User has not signed up yet -> send/resend Auth invite if configured
       try {
         if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
           const adminClient = createAdminClient()
@@ -319,7 +343,6 @@ export default async function TeamManagementPage({
         // Fallback gracefully if SMTP/admin invite is not configured
       }
 
-      // Fix 3C: If already in pending invites, update existing row instead of throwing duplicate key error
       if (pendingInviteRow) {
         const { error: updPendingErr } = await supabaseClient
           .from('farm_users')
@@ -336,7 +359,8 @@ export default async function TeamManagementPage({
           .eq('farm_id', farm.id)
 
         if (updPendingErr) {
-          return redirect('/team?error=' + encodeURIComponent(updPendingErr.message))
+          redirectTarget = '/team?error=' + encodeURIComponent(updPendingErr.message)
+          return redirect(redirectTarget)
         }
         await writeAudit(
           supabaseClient,
@@ -344,7 +368,8 @@ export default async function TeamManagementPage({
           'member_invite_resend',
           `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ka pending invite update/resend kiya`
         )
-        return redirect('/team?msg=' + encodeURIComponent('Invite updated / resent.'))
+        redirectTarget = '/team?msg=' + encodeURIComponent('Invite updated / resent.')
+        return redirect(redirectTarget)
       }
 
       const { error: inviteErr } = await supabaseClient.from('farm_users').insert([
@@ -363,21 +388,25 @@ export default async function TeamManagementPage({
         },
       ])
 
-      if (inviteErr) return redirect('/team?error=' + encodeURIComponent(inviteErr.message))
+      if (inviteErr) {
+        redirectTarget = '/team?error=' + encodeURIComponent(inviteErr.message)
+        return redirect(redirectTarget)
+      }
       await writeAudit(
         supabaseClient,
         gate.currentUser.id,
         'member_invite',
         `Admin ${gate.currentUser.email || 'Admin'} ne ${email} ko ${memberRole} invite bheja`
       )
-      return redirect(
+      redirectTarget =
         '/team?msg=' +
-          encodeURIComponent('Invite record save ho gaya (Pending). Signup hotay hi active ho jayega.')
-      )
+        encodeURIComponent('Invite record save ho gaya (Pending). Signup hotay hi active ho jayega.')
+      return redirect(redirectTarget)
     } catch (err: any) {
-      return redirect(
+      if (isNextRedirect(err)) throw err
+      redirectTarget =
         '/team?error=' + encodeURIComponent(err?.message || 'Unexpected error while saving member.')
-      )
+      return redirect(redirectTarget)
     }
   }
 
@@ -403,7 +432,6 @@ export default async function TeamManagementPage({
       return redirect('/team?error=' + encodeURIComponent('Member not found.'))
     }
 
-    // Fix 3D: Pending Invite cannot be activated or changed inline before signup
     if (target.status === 'invited') {
       return redirect(
         '/team?error=' +
@@ -476,7 +504,6 @@ export default async function TeamManagementPage({
         '/team?error=' + encodeURIComponent('Aap khud ko remove nahi kar sakte.')
       )
     }
-    // Fix 3E: Filter active admins only
     if (target.role === 'admin' && target.status === 'active') {
       const { count } = await supabaseClient
         .from('farm_users')
@@ -608,7 +635,6 @@ export default async function TeamManagementPage({
         ? `SALARY:${targetUserId}:${payMonth}`
         : `SALARY_TXN:${targetUserId}:${payMonth}:${payType}:${Date.now()}`
 
-    // Fix 3A & 3B: Deduction returns cash ('IN'), check wallet error, and include reference_key
     const { data: walletTx, error: walletErr } = await supabaseClient
       .from('wallet_transactions')
       .insert([
@@ -644,7 +670,6 @@ export default async function TeamManagementPage({
       },
     ])
 
-    // Fix 3B: Rollback wallet transaction if salary insert fails
     if (salErr) {
       if (walletTx?.id) {
         await supabaseClient.from('wallet_transactions').delete().eq('id', walletTx.id)
