@@ -229,7 +229,7 @@ export async function saveMember(formData: FormData) {
         const adminClient = createAdminClient()
         const { error: inviteMailErr } = await adminClient.auth.admin.inviteUserByEmail(email, {
           data: { invited_farm_id: farm.id, invited_role: memberRole },
-          redirectTo: `${siteUrl}/login`,
+          redirectTo: `${siteUrl}/set-password`,
         })
         if (inviteMailErr) {
           mailErrorText = inviteMailErr.message
@@ -490,7 +490,7 @@ export async function resendInvite(formData: FormData) {
       target.invited_email,
       {
         data: { invited_farm_id: farm.id, invited_role: target.role },
-        redirectTo: `${siteUrl}/login`,
+        redirectTo: `${siteUrl}/set-password`,
       }
     )
 
