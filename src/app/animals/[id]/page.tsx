@@ -400,9 +400,25 @@ export default async function AnimalDetailPage({
       ? computeSaleProceedsSplit(Number(animal.sale_price))
       : null
 
-  // Upcoming / Overdue Medical Alerts (within next 7 days or past due)
-  const sevenDaysFromNow = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-  const dueAlerts = (medicalLogs || []).filter(m => m.next_due_date && m.next_due_date <= sevenDaysFromNow)
+// Upcoming / Overdue Medical Alerts (within next 7 days or past due)
+// FIX: Har Type + Medicine ki sirf LATEST entry se alert banao, purani ignore karo
+const sevenDaysFromNow = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+const dueAlerts = (() => {
+  const latestByKey = new Map<string, any>()
+  ;(medicalLogs || []).forEach(m => {
+    if (!m.next_due_date) return
+    const key = `${m.treatment_type}__${m.medicine_name}`
+    const existing = latestByKey.get(key)
+    const dueStr = String(m.next_due_date).split('T')[0]
+    const givenStr = String((m as any).administered_date || '').split('T')[0]
+    const existingGivenStr = existing ? String((existing as any).administered_date || '').split('T')[0] : ''
+    // Latest = sabse nayi Date Given, agar wo na ho to sabse aage wali Next Due
+    if (!existing || givenStr > existingGivenStr || (givenStr === existingGivenStr && dueStr > String(existing.next_due_date).split('T')[0])) {
+      latestByKey.set(key, m)
+    }
+  })
+  return Array.from(latestByKey.values()).filter(m => m.next_due_date && String(m.next_due_date).split('T')[0] <= sevenDaysFromNow)
+})()
 
   // Unified Chronological Activity Timeline
   type TimelineItem = {
