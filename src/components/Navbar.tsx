@@ -14,8 +14,10 @@ export default async function Navbar() {
     return redirect('/login')
   }
 
+  const linkClass = "block px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition"
+
   return (
-    <nav className="bg-white border-b border-gray-200 shadow-sm">
+    <nav className="bg-white border-b border-gray-200 shadow-sm relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between h-16">
           <div className="flex items-center space-x-8">
@@ -24,72 +26,53 @@ export default async function Navbar() {
             </Link>
             {user && (
               <div className="hidden md:flex space-x-4">
-                <Link
-                  href="/animals"
-                  className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition"
-                >
-                  Livestock Master
-                </Link>
-                <Link
-                  href="/feed"
-                  className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition"
-                >
-                  Feed Logs
-                </Link>
+                <Link href="/animals" className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition">Livestock Master</Link>
+                <Link href="/feed" className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition">Feed Logs</Link>
                 {isAdmin && (
                   <>
-                    <Link
-                      href="/finances"
-                      className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition"
-                    >
-                      Finances & Billing
-                    </Link>
-                    <Link
-                      href="/contacts"
-                      className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition"
-                    >
-                      Contacts
-                    </Link>
-                    <Link
-                      href="/team"
-                      className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition"
-                    >
-                      Team
-                    </Link>
+                    <Link href="/finances" className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition">Finances & Billing</Link>
+                    <Link href="/contacts" className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition">Contacts</Link>
+                    <Link href="/team" className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition">Team</Link>
                   </>
                 )}
               </div>
             )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             {user && role && (
-              <span
-                className={`px-2.5 py-1 text-[11px] font-bold uppercase rounded-full border ${
-                  isAdmin
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-amber-50 text-amber-700 border-amber-200'
-                }`}
-              >
+              <span className={`px-2.5 py-1 text-[11px] font-bold uppercase rounded-full border ${isAdmin ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
                 {role}
               </span>
             )}
             {user ? (
               <form action={handleSignOut}>
-                <button
-                  type="submit"
-                  className="px-4 py-2 border border-red-200 text-red-600 text-sm font-medium rounded-md hover:bg-red-50 transition"
-                >
+                <button type="submit" className="px-3 sm:px-4 py-2 border border-red-200 text-red-600 text-sm font-medium rounded-md hover:bg-red-50 transition">
                   Sign Out
                 </button>
               </form>
             ) : (
-              <Link
-                href="/login"
-                className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-md hover:bg-green-700 transition"
-              >
-                Sign In
-              </Link>
+              <Link href="/login" className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-md hover:bg-green-700 transition">Sign In</Link>
+            )}
+
+            {/* MOBILE MENU BUTTON - sirf mobile pe dikhega */}
+            {user && (
+              <details className="md:hidden relative">
+                <summary className="list-none cursor-pointer px-3 py-2 border border-gray-200 rounded-md text-lg leading-none select-none">
+                  ☰
+                </summary>
+                <div className="absolute right-0 top-full mt-2 w-56 bg-white border border-gray-200 rounded-xl shadow-lg p-2 z-50">
+                  <Link href="/animals" className={linkClass}>Livestock Master</Link>
+                  <Link href="/feed" className={linkClass}>Feed Logs</Link>
+                  {isAdmin && (
+                    <>
+                      <Link href="/finances" className={linkClass}>Finances & Billing</Link>
+                      <Link href="/contacts" className={linkClass}>Contacts</Link>
+                      <Link href="/team" className={linkClass}>Team</Link>
+                    </>
+                  )}
+                </div>
+              </details>
             )}
           </div>
         </div>
