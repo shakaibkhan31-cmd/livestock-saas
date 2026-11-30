@@ -814,6 +814,7 @@ export default function FeedCommandCenterClient({
             isAdmin ? 'lg:grid-cols-5' : 'lg:grid-cols-3'
           } gap-3.5`}
         >
+          {isAdmin && (
           <button
             type="button"
             onClick={() => {
@@ -833,7 +834,7 @@ export default function FeedCommandCenterClient({
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">Click to filter purchase bills</p>
           </button>
-
+          )}
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col justify-between">
             <button
               type="button"
@@ -902,7 +903,7 @@ export default function FeedCommandCenterClient({
               </p>
             </button>
           )}
-
+{isAdmin && (
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
             <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               Est. Share / Head
@@ -915,7 +916,7 @@ export default function FeedCommandCenterClient({
               {selectedSpeciesFilter === 'All' ? 'head(s)' : `${selectedSpeciesFilter}(s)`}
             </p>
           </div>
-
+)}
           {isAdmin && (
             <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
               <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
