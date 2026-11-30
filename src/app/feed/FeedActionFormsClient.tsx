@@ -131,9 +131,10 @@ export default function FeedActionFormsClient({
 
   return (
     <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-6">
-      {/* Card A: Record Bulk Purchase (Stock-In) */}
-      <div
-        id="purchase-panel"
+      {/* Card A: Record Bulk Purchase (Stock-In) — Admin only */}
+{isAdmin && (
+<div
+  id="purchase-panel"
         className="bg-white rounded-2xl shadow-xs border border-slate-200/90 p-5 space-y-4"
       >
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -277,12 +278,12 @@ export default function FeedActionFormsClient({
           >
             {isSavingPurchase ? 'Saving...' : 'Save Bulk Purchase(s)'}
           </button>
-        </form>
-      </div>
+          </form>
+          </div>
+          )}
 
-      {/* Card B: Stock Adjustment / Closing Count */}
-      {isAdmin && (
-        <div
+          {/* Card B: Stock Adjustment / Closing Count — Sab ke liye */}
+          <div
           id="adjustment-panel"
           className="bg-white rounded-2xl shadow-xs border border-slate-200/90 p-5 space-y-4"
         >
@@ -454,7 +455,6 @@ export default function FeedActionFormsClient({
             </button>
           </form>
         </div>
-      )}
     </div>
   )
 }
