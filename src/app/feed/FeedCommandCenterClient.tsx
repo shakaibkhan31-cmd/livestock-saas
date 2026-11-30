@@ -618,15 +618,15 @@ export default function FeedCommandCenterClient({
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-2 pt-2">
-                {toast.type === 'success' && (
-                  <a
-                    href="#feed-ledger-section"
-                    onClick={() => setToast(null)}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] transition"
-                  >
-                    View Ledger
-                  </a>
-                )}
+                {toast.type === 'success' && isAdmin && (
+  <a
+    href="#feed-ledger-section"
+    onClick={() => setToast(null)}
+    className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] transition"
+  >
+    View Ledger
+  </a>
+)}
                 {toast.undo && isAdmin && (
                   <form action={restoreFeedLogAction} onSubmit={() => setRestoringUndo(true)}>
                     <input type="hidden" name="undoPayload" value={toast.undo} />
@@ -710,19 +710,23 @@ export default function FeedCommandCenterClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <a
-              href="#purchase-panel"
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-semibold transition ${
-                hasTodayPurchase
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              <span>{hasTodayPurchase ? '✓' : '1.'}</span>
-              <span>1. Purchase</span>
-            </a>
+            {isAdmin && (
+  <>
+    <a
+      href="#purchase-panel"
+      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-semibold transition ${
+        hasTodayPurchase
+          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+      }`}
+    >
+      <span>{hasTodayPurchase ? '✓' : '1.'}</span>
+      <span>1. Purchase</span>
+    </a>
 
-            <span className="text-slate-300">→</span>
+    <span className="text-slate-300">→</span>
+  </>
+)}
 
             <a
               href="#adjustment-panel"
@@ -736,26 +740,30 @@ export default function FeedCommandCenterClient({
               <span>2. Consumption</span>
             </a>
 
-            <span className="text-slate-300">→</span>
+{isAdmin && (
+  <>
+    <span className="text-slate-300">→</span>
 
-            <a
-              href="#split-engine-section"
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-semibold transition ${
-                filteredUnallocatedPool > 0
-                  ? 'bg-amber-50 text-amber-900 border-amber-300 ring-2 ring-amber-400/40'
-                  : hasTodaySplit
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              <span>{filteredUnallocatedPool > 0 ? '!' : hasTodaySplit ? '✓' : '3.'}</span>
-              <span>3. Split</span>
-              {filteredUnallocatedPool > 0 && (
-                <span className="ml-1 px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 text-[10px] font-bold">
-                  Action Required
-                </span>
-              )}
-            </a>
+    <a
+      href="#split-engine-section"
+      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-semibold transition ${
+        filteredUnallocatedPool > 0
+          ? 'bg-amber-50 text-amber-900 border-amber-300 ring-2 ring-amber-400/40'
+          : hasTodaySplit
+          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+      }`}
+    >
+      <span>{filteredUnallocatedPool > 0 ? '!' : hasTodaySplit ? '✓' : '3.'}</span>
+      <span>3. Split</span>
+      {filteredUnallocatedPool > 0 && (
+        <span className="ml-1 px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 text-[10px] font-bold">
+          Action Required
+        </span>
+      )}
+    </a>
+  </>
+)}
           </div>
         </div>
 
@@ -1680,12 +1688,6 @@ export default function FeedCommandCenterClient({
               </div>
             )}
               </div>
-  )}
-
-  {!isAdmin && (
-    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-center text-sm text-amber-900">
-      Purchase history sirf Admin dekh sakta hai. Neeche se Stock Adjustment / Closing kar sakte ho.
-    </div>
   )}
 
   {/* Right 5 Cols: Sticky Quick-Entry & Write-off Forms */}
