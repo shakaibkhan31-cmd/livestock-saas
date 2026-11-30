@@ -737,7 +737,7 @@ export default function FeedCommandCenterClient({
               }`}
             >
               <span>{hasTodayConsumption ? '✓' : '2.'}</span>
-              <span>2. Consumption</span>
+              <span>Consumption</span>
             </a>
 
 {isAdmin && (
