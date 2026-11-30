@@ -247,7 +247,7 @@ export default async function FeedManagementPage({
 const safeFeedLogs = isAdmin
   ? allFeedLogs
   : allFeedLogs.map((log) => {
-      const { total_cost, unit_cost, cost, cost_per_kg, vendor_name, vendor, supplier, supplier_name, price, unit_price, total_amount, bill_total, amount, rate, ...rest } = log as any
+      const { total_cost, notes, unit_cost, cost, cost_per_kg, vendor_name, vendor, supplier, supplier_name, price, unit_price, total_amount, bill_total, amount, rate, ...rest } = log as any
       return rest
     })
 
