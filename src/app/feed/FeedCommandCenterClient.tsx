@@ -672,20 +672,20 @@ export default function FeedCommandCenterClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {isAdmin && (
             <a
               href="#purchase-panel"
               className="inline-flex items-center justify-center px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-xs transition text-xs"
             >
               + New Purchase
             </a>
-            {isAdmin && (
-              <a
-                href="#adjustment-panel"
-                className="inline-flex items-center justify-center px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl shadow-xs transition text-xs"
-              >
-                Stock Write-off
-              </a>
             )}
+            <a
+  href="#adjustment-panel"
+  className="inline-flex items-center justify-center px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl shadow-xs transition text-xs"
+>
+  Stock Write-off
+</a>
             <a
               href="#low-stock-thresholds-section"
               className="inline-flex items-center justify-center px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold rounded-xl border border-amber-200 transition text-xs"
@@ -1164,11 +1164,12 @@ export default function FeedCommandCenterClient({
           </div>
         </div>
 
-        {/* Main Workspace: Left Ledger + Right Sticky Action Forms */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left 7 Cols: Searchable, Filterable, Sortable & Responsive Transaction Ledger */}
-          <div
-            id="feed-ledger-section"
+        {/* Main Workspace: Left Ledger (Admin only) + Right Sticky Action Forms */}
+<div className={`grid grid-cols-1 ${isAdmin ? 'lg:grid-cols-12' : 'lg:grid-cols-1'} gap-6 items-start`}>
+  {/* Left 7 Cols: Admin only Ledger */}
+  {isAdmin && (
+  <div
+    id="feed-ledger-section"
             className="lg:col-span-7 bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden"
           >
             <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/70 space-y-3">
@@ -1678,9 +1679,16 @@ export default function FeedCommandCenterClient({
                 </div>
               </div>
             )}
-          </div>
+              </div>
+  )}
 
-          {/* Right 5 Cols: Sticky Quick-Entry & Write-off Forms */}
+  {!isAdmin && (
+    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-center text-sm text-amber-900">
+      Purchase history sirf Admin dekh sakta hai. Neeche se Stock Adjustment / Closing kar sakte ho.
+    </div>
+  )}
+
+  {/* Right 5 Cols: Sticky Quick-Entry & Write-off Forms */}
           <FeedActionFormsClient
             speciesOptions={speciesOptions}
             defaultSpecies={selectedSpeciesFilter !== 'All' ? selectedSpeciesFilter : 'Goat'}
