@@ -243,6 +243,13 @@ export default async function FeedManagementPage({
     thresholdByFeedName[key] =
       dbThresholdMap[key] !== undefined ? dbThresholdMap[key] : getDefaultThresholdForFeed(feedName)
   })
+// Staff ko Cost / Vendor kabhi mat bhejo — UI chhupane se bhi zyada zaroori hai
+const safeFeedLogs = isAdmin
+  ? allFeedLogs
+  : allFeedLogs.map((log) => {
+      const { total_cost, unit_cost, cost, cost_per_kg, vendor_name, vendor, supplier, supplier_name, price, unit_price, total_amount, bill_total, amount, rate, ...rest } = log as any
+      return rest
+    })
 
   return (
     <FeedCommandCenterClient
@@ -253,7 +260,7 @@ export default async function FeedManagementPage({
       todayStr={todayStr}
       speciesOptions={SPECIES_OPTIONS}
       dynamicFeedSuggestions={dynamicFeedSuggestions}
-      allFeedLogs={allFeedLogs}
+      allFeedLogs={safeFeedLogs}
       activeAnimals={activeAnimals}
       thresholdByFeedName={thresholdByFeedName}
       initialSpeciesFilter={selectedSpeciesFilter}
