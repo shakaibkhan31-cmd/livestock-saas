@@ -622,7 +622,8 @@ export async function restoreFeedLog(formData: FormData) {
 export async function adjustFeedStock(formData: FormData) {
   try {
     const { user: authUser, farm: authFarm, role: authRole } = await getUserFarmAndRole()
-    if (!authUser || !authFarm || authRole !== 'admin') {
+    // Staff ko Stock Adjustment / Closing ki ijazat hai — Purchase nahi
+    if (!authUser || !authFarm || (authRole !== 'admin' && authRole !== 'staff')) {
       return redirect(`/feed?error=${encodeURIComponent('Unauthorized: Administrator access is required.')}`)
     }
 
