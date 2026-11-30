@@ -1,6 +1,7 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
+import { createClient } from '@/utils/supabase/client'
 
 export interface TeamMemberRow {
   id: string
@@ -30,10 +31,13 @@ export interface TaskRow {
   assigned_to: string
   animal_id: string | null
   title: string
+  category?: string | null
   details: string | null
   due_date: string | null
   priority: 'low' | 'normal' | 'high'
   status: 'pending' | 'in_progress' | 'done' | 'cancelled'
+  done_at?: string | null
+  done_note?: string | null
   completed_at: string | null
 }
 
@@ -78,13 +82,17 @@ interface TeamClientProps {
     paySalary: (formData: FormData) => Promise<void>
     markAttendance: (formData: FormData) => Promise<void>
     createTask: (formData: FormData) => Promise<void>
+    editTask: (formData: FormData) => Promise<void>
+    deleteTask: (formData: FormData) => Promise<void>
     updateTaskStatus: (formData: FormData) => Promise<void>
   }
 }
 
 const JOB_TITLES = ['Feeder', 'Milker', 'Manager', 'Vet Helper', 'Other']
+const TASK_CATEGORIES = ['Feeding', 'Cleaning', 'Health', 'General']
 
 export default function TeamClient({
+  farmId,
   currentUserId,
   currentMonth,
   todayStr,
@@ -122,12 +130,63 @@ export default function TeamClient({
   // Attendance state
   const [workDate, setWorkDate] = useState(todayStr)
 
-  // Task state
+  // Task create state
   const [taskTitle, setTaskTitle] = useState('')
+  const [taskCategory, setTaskCategory] = useState('Feeding')
   const [taskAssignee, setTaskAssignee] = useState(members.find((m) => m.user_id)?.user_id || '')
   const [taskAnimalId, setTaskAnimalId] = useState('')
   const [taskDueDate, setTaskDueDate] = useState(todayStr)
   const [taskPriority, setTaskPriority] = useState<'low' | 'normal' | 'high'>('normal')
+
+  // Task edit state
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editCategory, setEditCategory] = useState('General')
+  const [editAssignee, setEditAssignee] = useState('')
+  const [editDueDate, setEditDueDate] = useState('')
+  const [editPriority, setEditPriority] = useState<'low' | 'normal' | 'high'>('normal')
+
+  // Live tasks + Supabase Realtime
+  const [liveTasks, setLiveTasks] = useState<TaskRow[]>(tasks)
+
+  useEffect(() => {
+    setLiveTasks(tasks)
+  }, [tasks])
+
+  useEffect(() => {
+    const supabase = createClient()
+    const channel = supabase
+      .channel(`admin-team-tasks-${farmId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'team_tasks',
+          filter: `farm_id=eq.${farmId}`,
+        },
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const deletedId = (payload.old as any)?.id
+            if (deletedId) {
+              setLiveTasks((prev) => prev.filter((item) => item.id !== deletedId))
+            }
+            return
+          }
+          const incoming = payload.new as TaskRow
+          setLiveTasks((prev) => {
+            const exists = prev.some((item) => item.id === incoming.id)
+            if (!exists) return [incoming, ...prev]
+            return prev.map((item) => (item.id === incoming.id ? incoming : item))
+          })
+        }
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [farmId])
 
   const adminCount = members.filter((m) => m.role === 'admin' && m.status !== 'left').length
   const staffCount = members.filter((m) => m.role === 'staff' && m.status !== 'left').length
@@ -149,6 +208,15 @@ export default function TeamClient({
     return members.find((m) => m.user_id === uid)?.name || 'Team Member'
   }
 
+  const startEditingTask = (t: TaskRow) => {
+    setEditingTaskId(t.id)
+    setEditTitle(t.title)
+    setEditCategory(t.category || 'General')
+    setEditAssignee(t.assigned_to)
+    setEditDueDate(t.due_date || '')
+    setEditPriority(t.priority || 'normal')
+  }
+
   const handleSelectSalaryMember = (uid: string) => {
     setPayUserId(uid)
     const found = members.find((m) => m.user_id === uid)
@@ -158,9 +226,10 @@ export default function TeamClient({
       )
       const presentDays = monthAtt.filter((a) => a.status === 'present').length
       const halfDays = monthAtt.filter((a) => a.status === 'half_day').length
-      const autoDaily = Number(found.daily_wage) > 0
-        ? Math.round((presentDays + halfDays * 0.5) * Number(found.daily_wage))
-        : 0
+      const autoDaily =
+        Number(found.daily_wage) > 0
+          ? Math.round((presentDays + halfDays * 0.5) * Number(found.daily_wage))
+          : 0
       setPayAmount(String(found.monthly_salary > 0 ? found.monthly_salary : autoDaily))
     }
   }
@@ -265,7 +334,6 @@ export default function TeamClient({
               </div>
             ) : (
               <>
-                {/* Desktop Table (no UUID shown) */}
                 <div className="hidden md:block overflow-x-auto">
                   <table className="min-w-full divide-y divide-slate-100 text-xs">
                     <thead className="bg-slate-50 text-slate-500 uppercase">
@@ -282,7 +350,7 @@ export default function TeamClient({
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {filteredMembers.map((m) => {
-                          const isSelf = Boolean(m.user_id && m.user_id === currentUserId)
+                        const isSelf = Boolean(m.user_id && m.user_id === currentUserId)
                         const paidThisMonth =
                           m.user_id &&
                           salaryPayments.some(
@@ -403,27 +471,29 @@ export default function TeamClient({
                                 </form>
                               )}
                               {isSelf ? (
-  <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-semibold text-xs">You (Admin)</span>
-) : (
-  <form
-    action={(fd) => runAction(actions.removeMember, fd)}
-    className="inline-block"
-    onSubmit={(e) => {
-      if (!window.confirm('Kya aap waqai Remove karna chahte hain?')) {
-        e.preventDefault()
-      }
-    }}
-  >
-    <input type="hidden" name="memberId" value={m.id} />
-    <button
-      type="submit"
-      disabled={isPending}
-      className="px-2.5 py-1 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 font-medium cursor-pointer"
-    >
-      {isPending ? 'Saving...' : 'Remove'}
-    </button>
-  </form>
-)}
+                                <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-semibold text-xs">
+                                  You (Admin)
+                                </span>
+                              ) : (
+                                <form
+                                  action={(fd) => runAction(actions.removeMember, fd)}
+                                  className="inline-block"
+                                  onSubmit={(e) => {
+                                    if (!window.confirm('Kya aap waqai Remove karna chahte hain?')) {
+                                      e.preventDefault()
+                                    }
+                                  }}
+                                >
+                                  <input type="hidden" name="memberId" value={m.id} />
+                                  <button
+                                    type="submit"
+                                    disabled={isPending}
+                                    className="px-2.5 py-1 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 font-medium cursor-pointer"
+                                  >
+                                    {isPending ? 'Saving...' : 'Remove'}
+                                  </button>
+                                </form>
+                              )}
                             </td>
                           </tr>
                         )
@@ -432,61 +502,63 @@ export default function TeamClient({
                   </table>
                 </div>
 
-                {/* Mobile Card View (no horizontal table scroll) */}
                 <div className="md:hidden divide-y divide-slate-100">
                   {filteredMembers.map((m) => {
-  const isSelf = Boolean(m.user_id && m.user_id === currentUserId)
-  return (
-                    <div key={m.id} className="p-4 space-y-2 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-sm text-slate-900">{m.name}</span>
-                        <span className="px-2 py-0.5 rounded bg-slate-100 font-semibold uppercase">
-                          {m.status === 'invited' ? 'Invited (Pending)' : `${m.role} · ${m.status}`}
-                        </span>
+                    const isSelf = Boolean(m.user_id && m.user_id === currentUserId)
+                    return (
+                      <div key={m.id} className="p-4 space-y-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-sm text-slate-900">{m.name}</span>
+                          <span className="px-2 py-0.5 rounded bg-slate-100 font-semibold uppercase">
+                            {m.status === 'invited'
+                              ? 'Invited (Pending)'
+                              : `${m.role} · ${m.status}`}
+                          </span>
+                        </div>
+                        <p className="text-slate-600">{m.email}</p>
+                        <p className="text-slate-700">
+                          Job: <strong>{m.job_title || '—'}</strong> · Pay:{' '}
+                          <strong>
+                            {m.monthly_salary > 0
+                              ? `Rs. ${m.monthly_salary.toLocaleString('en-US')}/mo`
+                              : m.daily_wage > 0
+                              ? `Rs. ${m.daily_wage.toLocaleString('en-US')}/day`
+                              : '—'}
+                          </strong>
+                        </p>
+                        <div className="pt-1 flex items-center gap-2">
+                          {isSelf ? (
+                            <span className="px-3 py-1 rounded-lg bg-slate-100 text-slate-600 font-semibold">
+                              You (Admin)
+                            </span>
+                          ) : (
+                            <form
+                              action={(fd) => runAction(actions.removeMember, fd)}
+                              onSubmit={(e) => {
+                                if (!window.confirm('Kya aap waqai Remove karna chahte hain?')) {
+                                  e.preventDefault()
+                                }
+                              }}
+                            >
+                              <input type="hidden" name="memberId" value={m.id} />
+                              <button
+                                type="submit"
+                                disabled={isPending}
+                                className="px-3 py-1 rounded-lg text-rose-700 bg-rose-50 border border-rose-200 font-semibold"
+                              >
+                                {isPending ? 'Saving...' : 'Remove'}
+                              </button>
+                            </form>
+                          )}
+                        </div>
                       </div>
-                      <p className="text-slate-600">{m.email}</p>
-                      <p className="text-slate-700">
-                        Job: <strong>{m.job_title || '—'}</strong> · Pay:{' '}
-                        <strong>
-                          {m.monthly_salary > 0
-                            ? `Rs. ${m.monthly_salary.toLocaleString('en-US')}/mo`
-                            : m.daily_wage > 0
-                            ? `Rs. ${m.daily_wage.toLocaleString('en-US')}/day`
-                            : '—'}
-                        </strong>
-                      </p>
-                      <div className="pt-1 flex items-center gap-2">
-                        {isSelf ? (
-  <span className="px-3 py-1 rounded-lg bg-slate-100 text-slate-600 font-semibold">You (Admin)</span>
-) : (
-  <form
-    action={(fd) => runAction(actions.removeMember, fd)}
-    onSubmit={(e) => {
-      if (!window.confirm('Kya aap waqai Remove karna chahte hain?')) {
-        e.preventDefault()
-      }
-    }}
-  >
-    <input type="hidden" name="memberId" value={m.id} />
-    <button
-      type="submit"
-      disabled={isPending}
-      className="px-3 py-1 rounded-lg text-rose-700 bg-rose-50 border border-rose-200 font-semibold"
-    >
-      {isPending ? 'Saving...' : 'Remove'}
-    </button>
-  </form>
-)}
-                      </div>
-                    </div>
                     )
-})}
+                  })}
                 </div>
               </>
             )}
           </div>
 
-          {/* Add / Invite Member Form */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 h-fit">
             <h2 className="text-base font-bold text-slate-900">Invite / Add Team Member</h2>
             <p className="text-xs text-slate-500 mt-0.5 mb-4">
@@ -787,11 +859,14 @@ export default function TeamClient({
         </div>
       )}
 
-      {/* TAB 4: TASK ASSIGNMENT */}
+      {/* TAB 4: TASK ASSIGNMENT & MONITORING */}
       {activeTab === 'tasks' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 h-fit space-y-3">
-            <h2 className="text-base font-bold text-slate-900">Assign Task</h2>
+            <h2 className="text-base font-bold text-slate-900">Assign Task (1 Staff)</h2>
+            <p className="text-xs text-slate-500">
+              Har task 1 staff ko assign hoga taake maloom rahe kis ne kiya aur kis ne nahi.
+            </p>
             <form action={(fd) => runAction(actions.createTask, fd)} className="space-y-3 text-sm">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Task Title *</label>
@@ -804,6 +879,21 @@ export default function TeamClient({
                   placeholder="G-04 ko Feed do"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+                <select
+                  name="category"
+                  value={taskCategory}
+                  onChange={(e) => setTaskCategory(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                >
+                  {TASK_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Assign To</label>
@@ -861,7 +951,7 @@ export default function TeamClient({
                   >
                     <option value="low">low</option>
                     <option value="normal">normal</option>
-                    <option value="high">high</option>
+                    <option value="high">high (Urgent)</option>
                   </select>
                 </div>
               </div>
@@ -876,53 +966,194 @@ export default function TeamClient({
           </div>
 
           <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
-            <h3 className="font-bold text-slate-900 text-sm">Tasks</h3>
+            <h3 className="font-bold text-slate-900 text-sm">Sab Staff Ke Tasks (Live Status)</h3>
             <div className="divide-y divide-slate-100 text-xs">
-              {tasks.map((t) => {
-                const isOverdue =
-                  t.status !== 'done' &&
-                  t.status !== 'cancelled' &&
-                  Boolean(t.due_date) &&
-                  String(t.due_date) < todayStr
+              {liveTasks.map((t) => {
+                const isDone = t.status === 'done'
+                const isLate = !isDone && Boolean(t.due_date) && String(t.due_date) < todayStr
+                const isEditing = editingTaskId === t.id
+
                 return (
                   <div
                     key={t.id}
-                    className={`py-2.5 flex items-center justify-between gap-2 ${
-                      isOverdue ? 'text-rose-700' : ''
-                    }`}
+                    className={`py-3 space-y-2.5 ${isLate ? 'text-red-700' : ''}`}
                   >
-                    <div>
-                      <p className={`font-bold ${isOverdue ? 'text-rose-700' : 'text-slate-900'}`}>
-                        {t.title}{' '}
-                        {isOverdue && (
-                          <span className="ml-1 px-1.5 py-0.5 bg-rose-100 text-rose-700 rounded text-[10px]">
-                            Overdue
-                          </span>
-                        )}
-                      </p>
-                      <p className={isOverdue ? 'text-rose-600' : 'text-slate-500'}>
-                        Assigned to: {memberNameById(t.assigned_to)} · Due: {t.due_date || '—'} ·{' '}
-                        {t.priority}
-                      </p>
-                    </div>
-                    <form action={(fd) => runAction(actions.updateTaskStatus, fd)}>
-                      <input type="hidden" name="taskId" value={t.id} />
-                      <select
-                        name="status"
-                        defaultValue={t.status}
-                        onChange={(e) => e.currentTarget.form?.requestSubmit()}
-                        className="px-2 py-1 border border-slate-300 rounded-lg bg-white text-slate-800 font-semibold"
+                    {isEditing ? (
+                      <form
+                        action={(fd) => {
+                          setEditingTaskId(null)
+                          runAction(actions.editTask, fd)
+                        }}
+                        className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5 text-xs"
                       >
-                        <option value="pending">pending</option>
-                        <option value="in_progress">in_progress</option>
-                        <option value="done">done</option>
-                        <option value="cancelled">cancelled</option>
-                      </select>
-                    </form>
+                        <input type="hidden" name="taskId" value={t.id} />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            name="title"
+                            type="text"
+                            required
+                            value={editTitle}
+                            onChange={(e) => setEditTitle(e.target.value)}
+                            className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900"
+                          />
+                          <select
+                            name="category"
+                            value={editCategory}
+                            onChange={(e) => setEditCategory(e.target.value)}
+                            className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900"
+                          >
+                            {TASK_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {cat}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <select
+                            name="assigned_to"
+                            value={editAssignee}
+                            onChange={(e) => setEditAssignee(e.target.value)}
+                            className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900"
+                          >
+                            {members
+                              .filter((m) => Boolean(m.user_id))
+                              .map((m) => (
+                                <option key={m.id} value={m.user_id!}>
+                                  {m.name}
+                                </option>
+                              ))}
+                          </select>
+                          <input
+                            name="due_date"
+                            type="date"
+                            value={editDueDate}
+                            onChange={(e) => setEditDueDate(e.target.value)}
+                            className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900"
+                          />
+                          <select
+                            name="priority"
+                            value={editPriority}
+                            onChange={(e) => setEditPriority(e.target.value as any)}
+                            className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-slate-900"
+                          >
+                            <option value="low">low</option>
+                            <option value="normal">normal</option>
+                            <option value="high">high</option>
+                          </select>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="submit"
+                            disabled={isPending}
+                            className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg font-semibold cursor-pointer"
+                          >
+                            Save Changes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingTaskId(null)}
+                            className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 rounded-lg font-semibold cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {t.priority === 'high' && (
+                              <span className="px-1.5 py-0.5 bg-red-600 text-white rounded text-[10px] font-bold">
+                                URGENT
+                              </span>
+                            )}
+                            {isLate && (
+                              <span className="px-1.5 py-0.5 bg-red-100 text-red-700 border border-red-300 rounded text-[10px] font-bold">
+                                Late
+                              </span>
+                            )}
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                isDone
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {isDone ? 'Done' : 'Pending'}
+                            </span>
+                            <p
+                              className={`font-bold text-sm ${
+                                isLate ? 'text-red-700' : 'text-slate-900'
+                              }`}
+                            >
+                              {t.title}
+                            </p>
+                          </div>
+                          <p className={isLate ? 'text-red-600' : 'text-slate-500'}>
+                            Staff: <strong>{memberNameById(t.assigned_to)}</strong> · Category:{' '}
+                            <strong>{t.category || 'General'}</strong> · Due: {t.due_date || '—'}
+                          </p>
+                          {t.done_note && (
+                            <p className="text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg">
+                              Staff Note: {t.done_note}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <form action={(fd) => runAction(actions.updateTaskStatus, fd)}>
+                            <input type="hidden" name="taskId" value={t.id} />
+                            <input
+                              type="hidden"
+                              name="status"
+                              value={isDone ? 'pending' : 'done'}
+                            />
+                            <button
+                              type="submit"
+                              disabled={isPending}
+                              className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                                isDone
+                                  ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                                  : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                              }`}
+                            >
+                              {isDone ? 'Reopen' : 'Mark Done'}
+                            </button>
+                          </form>
+
+                          <button
+                            type="button"
+                            onClick={() => startEditingTask(t)}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200 font-semibold cursor-pointer"
+                          >
+                            Edit
+                          </button>
+
+                          <form
+                            action={(fd) => runAction(actions.deleteTask, fd)}
+                            onSubmit={(e) => {
+                              if (!window.confirm('Yeh task delete karna hai?')) {
+                                e.preventDefault()
+                              }
+                            }}
+                          >
+                            <input type="hidden" name="taskId" value={t.id} />
+                            <button
+                              type="submit"
+                              disabled={isPending}
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 font-semibold cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          </form>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )
               })}
-              {tasks.length === 0 && (
+              {liveTasks.length === 0 && (
                 <p className="text-slate-400 py-6 text-center">Abhi koi task assign nahi hua.</p>
               )}
             </div>

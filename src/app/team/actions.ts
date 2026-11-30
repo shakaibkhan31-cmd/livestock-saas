@@ -680,6 +680,7 @@ export async function createTask(formData: FormData) {
 
     const { currentUser, farm } = gate
     const title = String(formData.get('title') || '').trim()
+    const category = String(formData.get('category') || 'General').trim() || 'General'
     const assignedTo = String(formData.get('assigned_to') || '')
     const animalId = String(formData.get('animal_id') || '').trim() || null
     const dueDate = String(formData.get('due_date') || '').trim() || null
@@ -701,6 +702,7 @@ export async function createTask(formData: FormData) {
         assigned_by: currentUser.id,
         animal_id: animalId,
         title,
+        category,
         due_date: dueDate,
         priority,
         status: 'pending',
@@ -715,6 +717,76 @@ export async function createTask(formData: FormData) {
   }
 }
 
+export async function editTask(formData: FormData) {
+  try {
+    const gate = await verifyAdminAction()
+    if (!gate.ok) return redirect(gate.redirectTo)
+
+    const { farm } = gate
+    const taskId = String(formData.get('taskId') || '')
+    const title = String(formData.get('title') || '').trim()
+    const category = String(formData.get('category') || 'General').trim() || 'General'
+    const assignedTo = String(formData.get('assigned_to') || '')
+    const animalId = String(formData.get('animal_id') || '').trim() || null
+    const dueDate = String(formData.get('due_date') || '').trim() || null
+    const rawPriority = String(formData.get('priority') || 'normal')
+    const priority = (['low', 'normal', 'high'].includes(rawPriority) ? rawPriority : 'normal') as
+      | 'low'
+      | 'normal'
+      | 'high'
+
+    if (!taskId || !title || !assignedTo) {
+      return redirect('/team?error=' + encodeURIComponent('Task ID, title aur staff zaroori hai.'))
+    }
+
+    const supabaseClient = await createClient()
+    const { error } = await supabaseClient
+      .from('team_tasks')
+      .update({
+        title,
+        category,
+        assigned_to: assignedTo,
+        animal_id: animalId,
+        due_date: dueDate,
+        priority,
+      })
+      .eq('id', taskId)
+      .eq('farm_id', farm.id)
+
+    if (error) return redirect('/team?error=' + encodeURIComponent(error.message))
+    return redirect('/team?msg=' + encodeURIComponent('Task updated.'))
+  } catch (err: any) {
+    if (isNextRedirect(err)) throw err
+    return redirect('/team?error=' + encodeURIComponent(err?.message || 'Task edit failed.'))
+  }
+}
+
+export async function deleteTask(formData: FormData) {
+  try {
+    const gate = await verifyAdminAction()
+    if (!gate.ok) return redirect(gate.redirectTo)
+
+    const { farm } = gate
+    const taskId = String(formData.get('taskId') || '')
+    if (!taskId) {
+      return redirect('/team?error=' + encodeURIComponent('Task ID required.'))
+    }
+
+    const supabaseClient = await createClient()
+    const { error } = await supabaseClient
+      .from('team_tasks')
+      .delete()
+      .eq('id', taskId)
+      .eq('farm_id', farm.id)
+
+    if (error) return redirect('/team?error=' + encodeURIComponent(error.message))
+    return redirect('/team?msg=' + encodeURIComponent('Task deleted.'))
+  } catch (err: any) {
+    if (isNextRedirect(err)) throw err
+    return redirect('/team?error=' + encodeURIComponent(err?.message || 'Task delete failed.'))
+  }
+}
+
 export async function updateTaskStatus(formData: FormData) {
   try {
     const gate = await verifyAdminAction()
@@ -723,16 +795,17 @@ export async function updateTaskStatus(formData: FormData) {
     const { farm } = gate
     const taskId = String(formData.get('taskId') || '')
     const rawSt = String(formData.get('status') || 'pending')
-    const nextStatus = (['pending', 'in_progress', 'done', 'cancelled'].includes(rawSt)
-      ? rawSt
-      : 'pending') as 'pending' | 'in_progress' | 'done' | 'cancelled'
+    const nextStatus = rawSt === 'done' ? 'done' : 'pending'
+    const nowIso = nextStatus === 'done' ? new Date().toISOString() : null
 
     const supabaseClient = await createClient()
     const { error } = await supabaseClient
       .from('team_tasks')
       .update({
         status: nextStatus,
-        completed_at: nextStatus === 'done' ? new Date().toISOString() : null,
+        done_at: nowIso,
+        completed_at: nowIso,
+        done_note: nextStatus === 'done' ? undefined : null,
       })
       .eq('id', taskId)
       .eq('farm_id', farm.id)

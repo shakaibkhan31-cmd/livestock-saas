@@ -13,6 +13,8 @@ import TeamClient, {
 } from './TeamClient'
 import {
   createTask,
+  deleteTask,
+  editTask,
   markAttendance,
   paySalary,
   removeMember,
@@ -69,7 +71,9 @@ export default async function TeamManagementPage({
       .limit(200),
     supabase
       .from('team_tasks')
-      .select('id, assigned_to, animal_id, title, details, due_date, priority, status, completed_at')
+      .select(
+        'id, assigned_to, animal_id, title, category, details, due_date, priority, status, done_at, done_note, completed_at'
+      )
       .eq('farm_id', farm.id)
       .order('created_at', { ascending: false })
       .limit(100),
@@ -210,6 +214,8 @@ export default async function TeamManagementPage({
             paySalary,
             markAttendance,
             createTask,
+            editTask,
+            deleteTask,
             updateTaskStatus,
           }}
         />
