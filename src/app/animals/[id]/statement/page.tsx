@@ -1,6 +1,7 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
+import { getUserFarmAndRole } from '@/utils/rbac'
 import {
   calculateAdgKgPerDay,
   calculateAnimalBreakEven,
@@ -16,18 +17,12 @@ export default async function AnimalStatementPage({
   searchParams?: Promise<{ view?: string }>
 }) {
   const { id } = await params
-  const supabase = await createClient()
-
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user, farm, role } = await getUserFarmAndRole()
   if (!user) return redirect('/login')
-
-  const { data: farm } = await supabase
-    .from('farms')
-    .select('id, farm_name')
-    .eq('owner_id', user.id)
-    .single()
-
   if (!farm) return redirect('/onboarding')
+  if (role !== 'admin') return redirect(`/animals/${id}`)
+
+  const supabase = await createClient()
 
   const { data: animal } = await supabase
     .from('livestock_master')
@@ -91,14 +86,15 @@ export default async function AnimalStatementPage({
   const billedMonths = Math.max(1, Math.ceil(activeDays / 30))
   const palaiTotalBilled = billedMonths * monthlyFee
   const palaiAutoBilled = (financialLogs || [])
-  .filter(f => String(f.notes || '').startsWith('Auto-Bill'))
-  .reduce((s, f) => s + (Number(f.amount) || 0), 0)
-const palaiTotalPaid = Math.max(0, totalRevenue - palaiAutoBilled)
-const palaiBalanceDue = Math.max(0, Math.max(palaiTotalBilled, palaiAutoBilled) - palaiTotalPaid)
-const palaiLogs = (financialLogs || []).filter(f =>
-  f.entry_type === 'Revenue' ||
-  String(f.notes || '').startsWith('Auto-Bill')
-)
+    .filter(f => String(f.notes || '').startsWith('Auto-Bill'))
+    .reduce((s, f) => s + (Number(f.amount) || 0), 0)
+  const palaiTotalPaid = Math.max(0, totalRevenue - palaiAutoBilled)
+  const palaiBalanceDue = Math.max(0, Math.max(palaiTotalBilled, palaiAutoBilled) - palaiTotalPaid)
+  const palaiLogs = (financialLogs || []).filter(f =>
+    f.entry_type === 'Revenue' ||
+    String(f.notes || '').startsWith('Auto-Bill')
+  )
+
   const breakEven = calculateAnimalBreakEven({
     purchaseCost: isSelfOwned ? purchaseCost : 0,
     loggedExpenses: totalLoggedExpenses,
@@ -117,11 +113,21 @@ const palaiLogs = (financialLogs || []).filter(f =>
             className="text-xs font-semibold text-slate-600 hover:text-slate-900"
           >
             ← Back to Animal Profile
-	  </Link>
+          </Link>
           <div className="flex gap-2 print:hidden">
-  <Link href={`/animals/${animal.id}/statement`} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${!isClientView ? 'bg-slate-900 text-white' : 'bg-white text-slate-700'}`}>Owner View</Link>
-  <Link href={`/animals/${animal.id}/statement?view=client`} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${isClientView ? 'bg-emerald-600 text-white' : 'bg-white text-slate-700'}`}>Client View</Link>
-</div>
+            <Link
+              href={`/animals/${animal.id}/statement`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${!isClientView ? 'bg-slate-900 text-white' : 'bg-white text-slate-700'}`}
+            >
+              Owner View
+            </Link>
+            <Link
+              href={`/animals/${animal.id}/statement?view=client`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${isClientView ? 'bg-emerald-600 text-white' : 'bg-white text-slate-700'}`}
+            >
+              Client View
+            </Link>
+          </div>
 
           <span className="text-xs text-slate-400">
             Press <strong>Ctrl + P</strong> (or Cmd + P) to Print / Save PDF
@@ -151,63 +157,79 @@ const palaiLogs = (financialLogs || []).filter(f =>
         </div>
 
         {isClientView && isPalai ? (
-  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-    <div className="p-3.5 rounded-xl border bg-slate-50"><p className="text-[10px] font-bold uppercase text-slate-500">Monthly Palai Fee</p><p className="text-base font-bold font-mono mt-1">Rs. {monthlyFee.toLocaleString()}</p></div>
-    <div className="p-3.5 rounded-xl border bg-slate-50"><p className="text-[10px] font-bold uppercase text-slate-500">Months Billed</p><p className="text-base font-bold font-mono mt-1">{billedMonths} mo ({activeDays} days)</p></div>
-    <div className="p-3.5 rounded-xl border bg-slate-50"><p className="text-[10px] font-bold uppercase text-slate-500">Total Billed</p><p className="text-base font-bold font-mono mt-1">Rs. {Math.max(palaiTotalBilled, palaiAutoBilled).toLocaleString()}</p></div>
-    <div className={`p-3.5 rounded-xl border ${palaiBalanceDue > 0 ? 'bg-rose-50 border-rose-200' : 'bg-emerald-50 border-emerald-200'}`}><p className="text-[10px] font-bold uppercase ${palaiBalanceDue > 0 ? 'text-rose-700' : 'text-emerald-700'}">Balance Due</p><p className="text-base font-bold font-mono mt-1 ${palaiBalanceDue > 0 ? 'text-rose-700' : 'text-emerald-700'}">Rs. {palaiBalanceDue.toLocaleString()}</p><p className="text-[10px] text-slate-500">Paid: Rs. {palaiTotalPaid.toLocaleString()}</p></div>
-  </div>
-) : (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
-            <p className="text-[10px] font-bold uppercase text-slate-500">Purchase Cost Basis</p>
-            <p className="text-base font-bold font-mono text-slate-900 mt-1">
-              Rs. {(isSelfOwned ? purchaseCost : 0).toLocaleString()}
-            </p>
-          </div>
-
-          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
-            <p className="text-[10px] font-bold uppercase text-slate-500">Direct + Overhead Costs</p>
-            <p className="text-base font-bold font-mono text-rose-700 mt-1">
-              Rs. {totalLoggedExpenses.toLocaleString()}
-            </p>
-            <p className="text-[10px] text-slate-500">
-              Direct: Rs. {directExpenses.toLocaleString()} • Overhead: Rs. {overheadExpenses.toLocaleString()}
-            </p>
-          </div>
-
-          {isSelfOwned ? (
-            <div className="p-3.5 rounded-xl border border-amber-300 bg-amber-50">
-              <p className="text-[10px] font-bold uppercase text-amber-900">Break-Even Target (3% Comm.)</p>
-              <p className="text-base font-bold font-mono text-slate-900 mt-1">
-                Rs. {breakEven.breakEvenToday.toLocaleString()}
-              </p>
-              <p className="text-[10px] text-amber-800 font-mono">
-                {breakEven.perKgToday !== null && latestWeight
-                  ? `Rs. ${breakEven.perKgToday.toLocaleString()}/kg (@ ${latestWeight} kg)`
-                  : `Burn: Rs. ${breakEven.dailyBurnRate.toLocaleString()}/day`}
-              </p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-xl border bg-slate-50">
+              <p className="text-[10px] font-bold uppercase text-slate-500">Monthly Palai Fee</p>
+              <p className="text-base font-bold font-mono mt-1">Rs. {monthlyFee.toLocaleString()}</p>
             </div>
-          ) : (
+            <div className="p-3.5 rounded-xl border bg-slate-50">
+              <p className="text-[10px] font-bold uppercase text-slate-500">Months Billed</p>
+              <p className="text-base font-bold font-mono mt-1">{billedMonths} mo ({activeDays} days)</p>
+            </div>
+            <div className="p-3.5 rounded-xl border bg-slate-50">
+              <p className="text-[10px] font-bold uppercase text-slate-500">Total Billed</p>
+              <p className="text-base font-bold font-mono mt-1">Rs. {Math.max(palaiTotalBilled, palaiAutoBilled).toLocaleString()}</p>
+            </div>
+            <div className={`p-3.5 rounded-xl border ${palaiBalanceDue > 0 ? 'bg-rose-50 border-rose-200' : 'bg-emerald-50 border-emerald-200'}`}>
+              <p className={`text-[10px] font-bold uppercase ${palaiBalanceDue > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>Balance Due</p>
+              <p className={`text-base font-bold font-mono mt-1 ${palaiBalanceDue > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                Rs. {palaiBalanceDue.toLocaleString()}
+              </p>
+              <p className="text-[10px] text-slate-500">Paid: Rs. {palaiTotalPaid.toLocaleString()}</p>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
-              <p className="text-[10px] font-bold uppercase text-slate-500">Latest Weight</p>
+              <p className="text-[10px] font-bold uppercase text-slate-500">Purchase Cost Basis</p>
               <p className="text-base font-bold font-mono text-slate-900 mt-1">
-                {latestWeight !== null ? `${latestWeight} kg` : 'N/A'}
+                Rs. {(isSelfOwned ? purchaseCost : 0).toLocaleString()}
               </p>
             </div>
-          )}
 
-          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
-            <p className="text-[10px] font-bold uppercase text-slate-500">
-              {animal.status === 'Sold' ? 'Realized Net P&L' : 'Current Net Position'}
-            </p>
-            <p className={`text-base font-bold font-mono mt-1 ${netPnL >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
-              {netPnL >= 0 ? `+Rs. ${netPnL.toLocaleString()}` : `-Rs. ${Math.abs(netPnL).toLocaleString()}`}
-            </p>
-            <p className="text-[10px] text-slate-500">Revenue: Rs. {totalRevenue.toLocaleString()}</p>
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
+              <p className="text-[10px] font-bold uppercase text-slate-500">Direct + Overhead Costs</p>
+              <p className="text-base font-bold font-mono text-rose-700 mt-1">
+                Rs. {totalLoggedExpenses.toLocaleString()}
+              </p>
+              <p className="text-[10px] text-slate-500">
+                Direct: Rs. {directExpenses.toLocaleString()} • Overhead: Rs. {overheadExpenses.toLocaleString()}
+              </p>
+            </div>
+
+            {isSelfOwned ? (
+              <div className="p-3.5 rounded-xl border border-amber-300 bg-amber-50">
+                <p className="text-[10px] font-bold uppercase text-amber-900">Break-Even Target (3% Comm.)</p>
+                <p className="text-base font-bold font-mono text-slate-900 mt-1">
+                  Rs. {breakEven.breakEvenToday.toLocaleString()}
+                </p>
+                <p className="text-[10px] text-amber-800 font-mono">
+                  {breakEven.perKgToday !== null && latestWeight
+                    ? `Rs. ${breakEven.perKgToday.toLocaleString()}/kg (@ ${latestWeight} kg)`
+                    : `Burn: Rs. ${breakEven.dailyBurnRate.toLocaleString()}/day`}
+                </p>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
+                <p className="text-[10px] font-bold uppercase text-slate-500">Latest Weight</p>
+                <p className="text-base font-bold font-mono text-slate-900 mt-1">
+                  {latestWeight !== null ? `${latestWeight} kg` : 'N/A'}
+                </p>
+              </div>
+            )}
+
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
+              <p className="text-[10px] font-bold uppercase text-slate-500">
+                {animal.status === 'Sold' ? 'Realized Net P&L' : 'Current Net Position'}
+              </p>
+              <p className={`text-base font-bold font-mono mt-1 ${netPnL >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                {netPnL >= 0 ? `+Rs. ${netPnL.toLocaleString()}` : `-Rs. ${Math.abs(netPnL).toLocaleString()}`}
+              </p>
+              <p className="text-[10px] text-slate-500">Revenue: Rs. {totalRevenue.toLocaleString()}</p>
+            </div>
           </div>
-        </div>
-	)}
+        )}
+
         {/* Itemized Financial Ledger */}
         <div className="space-y-2">
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">

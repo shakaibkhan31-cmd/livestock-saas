@@ -1,6 +1,7 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
+import { getUserFarmAndRole } from '@/utils/rbac'
 
 export default async function NewAnimalPage({
   searchParams,
@@ -10,18 +11,12 @@ export default async function NewAnimalPage({
   const params = await searchParams
   const errorMessage = params.error
 
-  const supabase = await createClient()
-
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user, farm, role } = await getUserFarmAndRole()
   if (!user) return redirect('/login')
-
-  const { data: farm } = await supabase
-    .from('farms')
-    .select('id')
-    .eq('owner_id', user.id)
-    .single()
-
   if (!farm) return redirect('/onboarding')
+
+  const isAdmin = role === 'admin'
+  const supabase = await createClient()
 
   // Smart Tag Auto-Suggestion
   const { data: existingAnimals } = await supabase
@@ -41,6 +36,13 @@ export default async function NewAnimalPage({
   // Server Action for Form & Photo Upload
   const registerAnimal = async (formData: FormData) => {
     'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user) return redirect('/login')
+    if (!auth.farm) return redirect('/onboarding')
+
+    const currentFarm = auth.farm
+    const userIsAdmin = auth.role === 'admin'
+
     const tag_id = formData.get('tag_id') as string
     const species = formData.get('species') as string
     const breed_name = formData.get('breed_name') as string
@@ -51,22 +53,11 @@ export default async function NewAnimalPage({
     const dob = formData.get('dob') as string
     const acquisition_date = formData.get('acquisition_date') as string
     const status = (formData.get('status') as string) || 'Active'
-    const cost_basis = formData.get('cost_basis') as string
-    const monthly_boarding_rate = formData.get('monthly_boarding_rate') as string
+    const cost_basis = userIsAdmin ? (formData.get('cost_basis') as string) : ''
+    const monthly_boarding_rate = userIsAdmin ? (formData.get('monthly_boarding_rate') as string) : ''
     const photoFile = formData.get('photo') as File | null
 
     const supabaseClient = await createClient()
-
-    const { data: { user: currentUser } } = await supabaseClient.auth.getUser()
-    if (!currentUser) return redirect('/login')
-
-    const { data: currentFarm } = await supabaseClient
-      .from('farms')
-      .select('id')
-      .eq('owner_id', currentUser.id)
-      .single()
-
-    if (!currentFarm) return redirect('/onboarding')
 
     let photo_url: string | null = null
 
@@ -103,8 +94,11 @@ export default async function NewAnimalPage({
       client_phone: ownership === 'Client' ? (client_phone || null) : null,
       sex,
       status,
-      cost_basis: cost_basis ? parseFloat(cost_basis) : 0,
-      monthly_boarding_rate: ownership === 'Client' && monthly_boarding_rate ? parseFloat(monthly_boarding_rate) : 0,
+      cost_basis: userIsAdmin && cost_basis ? parseFloat(cost_basis) : 0,
+      monthly_boarding_rate:
+        userIsAdmin && ownership === 'Client' && monthly_boarding_rate
+          ? parseFloat(monthly_boarding_rate)
+          : 0,
       photo_url,
     }
 
@@ -129,7 +123,11 @@ export default async function NewAnimalPage({
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Register New Animal</h1>
-            <p className="text-sm text-slate-500 mt-0.5">Add visual profile, multi-species classification & ownership terms.</p>
+            <p className="text-sm text-slate-500 mt-0.5">
+              {isAdmin
+                ? 'Add visual profile, multi-species classification & ownership terms.'
+                : 'Add visual profile, tag ID & species classification.'}
+            </p>
           </div>
           <Link
             href="/animals"
@@ -146,13 +144,13 @@ export default async function NewAnimalPage({
               <span className="font-semibold">Error:</span> {decodeURIComponent(errorMessage)}
             </div>
           )}
-<style>{`
-  #palai-section { display: none; }
-  form:has(input[name="ownership"][value="Client"]:checked) #palai-section { display: block; }
-`}</style>
+          <style>{`
+            #palai-section { display: none; }
+            form:has(input[name="ownership"][value="Client"]:checked) #palai-section { display: block; }
+          `}</style>
           <form action={registerAnimal} className="p-6 sm:p-8 space-y-6">
-            
-            {/* Section 0: Visual Identification (Photo Upload) */}
+
+            {/* Section 1: Visual Identification (Photo Upload) */}
             <div>
               <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">1. Visual Identification</h2>
               <div className="flex items-center gap-5 p-4 bg-slate-50 border border-dashed border-slate-300 rounded-xl">
@@ -176,7 +174,7 @@ export default async function NewAnimalPage({
 
             <hr className="border-slate-100" />
 
-            {/* Section 1: Identification & Classification */}
+            {/* Section 2: Identification & Classification */}
             <div>
               <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">2. Identification & Classification</h2>
               <div className="space-y-4">
@@ -185,13 +183,13 @@ export default async function NewAnimalPage({
                     Tag ID / Identifier <span className="text-red-500">*</span>
                     <span className="text-xs text-green-600 font-normal ml-2">(Auto-suggested: {suggestedTag})</span>
                   </label>
-                  <input 
-                    name="tag_id" 
-                    type="text" 
-                    required 
+                  <input
+                    name="tag_id"
+                    type="text"
+                    required
                     defaultValue={suggestedTag}
-                    placeholder="e.g., G-07, C-102" 
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono font-medium placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition" 
+                    placeholder="e.g., G-07, C-102"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono font-medium placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
                   />
                 </div>
 
@@ -214,11 +212,11 @@ export default async function NewAnimalPage({
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Breed / Type</label>
-                    <input 
-                      name="breed_name" 
-                      type="text" 
-                      placeholder="e.g., Gulabi, Beetal, Desi" 
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition" 
+                    <input
+                      name="breed_name"
+                      type="text"
+                      placeholder="e.g., Gulabi, Beetal, Desi"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
                     />
                   </div>
 
@@ -236,9 +234,11 @@ export default async function NewAnimalPage({
 
             <hr className="border-slate-100" />
 
-            {/* Section 2: Ownership & Financial Terms */}
+            {/* Section 3: Ownership (Financial Terms Admin Only) */}
             <div>
-              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">3. Ownership & Financial Terms</h2>
+              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">
+                {isAdmin ? '3. Ownership & Financial Terms' : '3. Ownership'}
+              </h2>
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-2">Ownership Structure</label>
@@ -254,70 +254,74 @@ export default async function NewAnimalPage({
                   </div>
                 </div>
 
-                {/* Client Name & Boarding Rate - Visible ONLY when Palai is selected */}
+                {/* Client Name & Phone - Visible ONLY when Palai is selected */}
                 <div id="palai-section" className="pt-2 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1.5">Client Name <span className="text-red-500">*</span></label>
-                      <input 
-                        name="client_name" 
-                        type="text" 
-                        placeholder="Enter client name..." 
-                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition" 
+                      <input
+                        name="client_name"
+                        type="text"
+                        placeholder="Enter client name..."
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
                       />
                     </div>
                     <div>
-  <label className="block text-sm font-medium text-slate-700 mb-1.5">Client Phone</label>
-  <input
-    name="client_phone"
-    type="tel"
-    placeholder="03XX-XXXXXXX"
-    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
-  />
-</div>
-                    <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1.5">Monthly Boarding Rate (PKR)</label>
-                      <input 
-                        name="monthly_boarding_rate" 
-                        type="number" 
-                        step="0.01" 
-                        placeholder="0.00" 
-                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition" 
+                      <label className="block text-sm font-medium text-slate-700 mb-1.5">Client Phone</label>
+                      <input
+                        name="client_phone"
+                        type="tel"
+                        placeholder="03XX-XXXXXXX"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
                       />
                     </div>
+                    {isAdmin && (
+                      <div>
+                        <label className="block text-sm font-medium text-slate-700 mb-1.5">Monthly Boarding Rate (PKR)</label>
+                        <input
+                          name="monthly_boarding_rate"
+                          type="number"
+                          step="0.01"
+                          placeholder="0.00"
+                          className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">Cost Basis / Purchase Price (PKR)</label>
-                    <input 
-                      name="cost_basis" 
-                      type="number" 
-                      step="0.01" 
-                      placeholder="0.00" 
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition" 
-                    />
+                {isAdmin && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1.5">Cost Basis / Purchase Price (PKR)</label>
+                      <input
+                        name="cost_basis"
+                        type="number"
+                        step="0.01"
+                        placeholder="0.00"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
+                      />
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             </div>
 
             <hr className="border-slate-100" />
 
-            {/* Section 3: Timeline & Status */}
+            {/* Section 4: Timeline & Status */}
             <div>
               <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">4. Timeline & Status</h2>
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Onboarding Date <span className="text-red-500">*</span></label>
-                    <input 
-                      name="acquisition_date" 
-                      type="date" 
+                    <input
+                      name="acquisition_date"
+                      type="date"
                       required
                       defaultValue={new Date().toISOString().split('T')[0]}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition" 
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
                     />
                   </div>
                   <div>
@@ -333,10 +337,10 @@ export default async function NewAnimalPage({
 
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1.5">Date of Birth (Approx)</label>
-                  <input 
-                    name="dob" 
-                    type="date" 
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition" 
+                  <input
+                    name="dob"
+                    type="date"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
                   />
                 </div>
               </div>

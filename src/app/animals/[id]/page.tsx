@@ -1,6 +1,7 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
+import { getUserFarmAndRole } from '@/utils/rbac'
 import {
   calculateAdgKgPerDay,
   calculateAnimalBreakEven,
@@ -57,18 +58,12 @@ export default async function AnimalDetailPage({
   const transportCost = Math.max(0, parseFloat(resolvedSearchParams.transport ?? '0') || 0)
   const agentFeeCost = Math.max(0, parseFloat(resolvedSearchParams.agentFee ?? '0') || 0)
 
-  const supabase = await createClient()
-
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user, farm, role } = await getUserFarmAndRole()
   if (!user) return redirect('/login')
-
-  const { data: farm } = await supabase
-    .from('farms')
-    .select('id, farm_name')
-    .eq('owner_id', user.id)
-    .single()
-
   if (!farm) return redirect('/onboarding')
+
+  const isAdmin = role === 'admin'
+  const supabase = await createClient()
 
   // Fetch animal details
   const { data: animal } = await supabase
@@ -80,11 +75,11 @@ export default async function AnimalDetailPage({
 
   if (!animal) return redirect('/animals')
 
-  // Fetch weight logs, financial logs, medical logs, and wallets
+  // Fetch weight logs, medical logs, and (only for admin) financial logs & wallets
   const [
     { data: weightLogs },
-    { data: financialLogs },
     { data: medicalLogs },
+    financialRes,
     wallets,
   ] = await Promise.all([
     supabase
@@ -93,24 +88,32 @@ export default async function AnimalDetailPage({
       .eq('animal_id', id)
       .order('recorded_date', { ascending: false }),
     supabase
-      .from('animal_financial_logs')
-      .select('*')
-      .eq('animal_id', id)
-      .order('transaction_date', { ascending: false }),
-    supabase
       .from('animal_medical_logs')
       .select('*')
       .eq('animal_id', id)
       .order('administered_date', { ascending: false }),
-    ensureDefaultWallets(supabase, farm.id),
+    isAdmin
+      ? supabase
+          .from('animal_financial_logs')
+          .select('*')
+          .eq('animal_id', id)
+          .order('transaction_date', { ascending: false })
+      : Promise.resolve({ data: [] as any[] }),
+    isAdmin ? ensureDefaultWallets(supabase, farm.id) : Promise.resolve([] as any[]),
   ])
 
-  const emergencyWallet = wallets.find(w => w.wallet_type === 'EMERGENCY_MORTALITY')
-  const emergencyBalance = Math.max(0, Number(emergencyWallet?.current_balance || 0))
+  const financialLogs = isAdmin ? financialRes.data : []
+  const emergencyWallet = isAdmin ? wallets.find(w => w.wallet_type === 'EMERGENCY_MORTALITY') : null
+  const emergencyBalance = isAdmin ? Math.max(0, Number(emergencyWallet?.current_balance || 0)) : 0
 
-  // Server Action: Update Status (Active / Sold / Deceased) with Phase 4 Wallet Rules
+  // Server Action: Update Status (Active / Sold / Deceased) - Admin Only
   const updateAnimalStatus = async (formData: FormData) => {
     'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user || !auth.farm || auth.role !== 'admin') {
+      return redirect(`/animals/${id}?error=${encodeURIComponent('Unauthorized: Admin access required.')}`)
+    }
+
     const newStatus = ((formData.get('status') as string) || 'Active').trim()
     const statusDate =
       ((formData.get('status_date') as string) || '').trim() ||
@@ -137,7 +140,7 @@ export default async function AnimalDetailPage({
         sale_price: newStatus === 'Sold' ? salePrice : null,
       })
       .eq('id', id)
-      .eq('farm_id', farm.id)
+      .eq('farm_id', auth.farm.id)
 
     if (updErr) {
       return redirect(`/animals/${id}?error=${encodeURIComponent(updErr.message)}`)
@@ -146,12 +149,11 @@ export default async function AnimalDetailPage({
     const ownedByFarm = animal.ownership === 'Self'
     const costBasisValue = Number(animal.cost_basis || 0)
 
-    // Phase 4A: Sold -> Record Revenue + Apply 60/20/20 Split
     if (newStatus === 'Sold' && salePrice > 0) {
       await supabaseClient.from('animal_financial_logs').insert([
         {
           animal_id: id,
-          farm_id: farm.id,
+          farm_id: auth.farm.id,
           entry_type: 'Revenue',
           category: 'Sale / Qurbani',
           amount: salePrice,
@@ -163,7 +165,7 @@ export default async function AnimalDetailPage({
       if (ownedByFarm) {
         const splitRes = await applySaleProceedsSplitToWallets({
           supabase: supabaseClient,
-          farmId: farm.id,
+          farmId: auth.farm.id,
           animalId: id,
           tagId: animal.tag_id,
           salePrice,
@@ -178,11 +180,10 @@ export default async function AnimalDetailPage({
       }
     }
 
-    // Phase 4B: Deceased -> Trigger 10% Emergency / Mortality Fund Claim
     if (newStatus === 'Deceased' && ownedByFarm) {
       const claimRes = await applyMortalityEmergencyClaim({
         supabase: supabaseClient,
-        farmId: farm.id,
+        farmId: auth.farm.id,
         animalId: id,
         tagId: animal.tag_id,
         costBasis: costBasisValue,
@@ -259,83 +260,90 @@ export default async function AnimalDetailPage({
     return redirect(`/animals/${id}`)
   }
 
-  // 4. Server Action: Add Financial Transaction + Operating Cash Sync
-const addFinancialLog = async (formData: FormData) => {
-  'use server'
-  const entry_type = formData.get('entry_type') as string
-  const category = formData.get('category') as string
-  const amount = formData.get('amount') as string
-  const transaction_date = formData.get('transaction_date') as string
-  const notes = formData.get('notes') as string
-  const parsedAmount = parseFloat(amount) || 0
-  const txnDate = transaction_date || new Date().toISOString().split('T')[0]
+  // 4. Server Action: Add Financial Transaction + Operating Cash Sync - Admin Only
+  const addFinancialLog = async (formData: FormData) => {
+    'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user || !auth.farm || auth.role !== 'admin') {
+      return redirect(`/animals/${id}?error=${encodeURIComponent('Unauthorized: Admin access required.')}`)
+    }
 
-  const supabaseClient = await createClient()
+    const entry_type = formData.get('entry_type') as string
+    const category = formData.get('category') as string
+    const amount = formData.get('amount') as string
+    const transaction_date = formData.get('transaction_date') as string
+    const notes = formData.get('notes') as string
+    const parsedAmount = parseFloat(amount) || 0
+    const txnDate = transaction_date || new Date().toISOString().split('T')[0]
 
-  // 1. Ledger me entry - usi animal pe
-  const { data: inserted, error } = await supabaseClient
-    .from('animal_financial_logs')
-    .insert([{
-      animal_id: id,
-      farm_id: farm.id,
-      entry_type,
-      category,
-      amount: parsedAmount,
-      transaction_date: txnDate,
-      notes: notes || null,
-    }])
-    .select('id')
-    .single()
+    const supabaseClient = await createClient()
 
-  if (error) return redirect(`/animals/${id}?error=${encodeURIComponent(error.message)}`)
-
-  // 2. Operating Cash sync - VOID ko chhor ke
-  if (!isVoidText(notes) && parsedAmount > 0 && inserted?.id) {
-    try {
-      await applyLedgerEntryToOperatingCash({
-        supabase: supabaseClient,
-        farmId: farm.id,
-        ledgerId: inserted.id,
-        animalId: id,
-        tagId: animal.tag_id,
-        entryType: entry_type,
+    const { data: inserted, error } = await supabaseClient
+      .from('animal_financial_logs')
+      .insert([{
+        animal_id: id,
+        farm_id: auth.farm.id,
+        entry_type,
         category,
         amount: parsedAmount,
-        txnDate,
-        notes,
-      })
-    } catch (e: any) {
-      return redirect(`/animals/${id}?error=${encodeURIComponent(e.message || 'Wallet sync failed')}`)
+        transaction_date: txnDate,
+        notes: notes || null,
+      }])
+      .select('id')
+      .single()
+
+    if (error) return redirect(`/animals/${id}?error=${encodeURIComponent(error.message)}`)
+
+    if (!isVoidText(notes) && parsedAmount > 0 && inserted?.id) {
+      try {
+        await applyLedgerEntryToOperatingCash({
+          supabase: supabaseClient,
+          farmId: auth.farm.id,
+          ledgerId: inserted.id,
+          animalId: id,
+          tagId: animal.tag_id,
+          entryType: entry_type,
+          category,
+          amount: parsedAmount,
+          txnDate,
+          notes,
+        })
+      } catch (e: any) {
+        return redirect(`/animals/${id}?error=${encodeURIComponent(e.message || 'Wallet sync failed')}`)
+      }
     }
+
+    return redirect(`/animals/${id}`)
   }
 
-  return redirect(`/animals/${id}`)
-}
+  // 5. Server Action: Delete Financial Transaction + Wallet Reverse - Admin Only
+  const deleteFinancialLog = async (formData: FormData) => {
+    'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user || !auth.farm || auth.role !== 'admin') {
+      return redirect(`/animals/${id}?error=${encodeURIComponent('Unauthorized: Admin access required.')}`)
+    }
 
-// 5. Server Action: Delete Financial Transaction + Wallet Reverse
-const deleteFinancialLog = async (formData: FormData) => {
-  'use server'
-  const finId = formData.get('finId') as string
-  const supabaseClient = await createClient()
+    const finId = formData.get('finId') as string
+    const supabaseClient = await createClient()
 
-  const { error } = await supabaseClient
-    .from('animal_financial_logs')
-    .delete()
-    .eq('id', finId)
-    .eq('animal_id', id)
+    const { error } = await supabaseClient
+      .from('animal_financial_logs')
+      .delete()
+      .eq('id', finId)
+      .eq('animal_id', id)
 
-  if (error) return redirect(`/animals/${id}?error=${encodeURIComponent(error.message)}`)
+    if (error) return redirect(`/animals/${id}?error=${encodeURIComponent(error.message)}`)
 
-  // Ledger delete hua to uska wallet wala hissa VOID karo - paisa wapas aa jayega
-  await voidLinkedWalletEntriesByReferenceKeys({
-    supabase: supabaseClient,
-    farmId: farm.id,
-    referenceKeys: [`LEDGER_TXN:${finId}`],
-    voidReason: `Ledger entry deleted (${animal.tag_id})`,
-  })
+    await voidLinkedWalletEntriesByReferenceKeys({
+      supabase: supabaseClient,
+      farmId: auth.farm.id,
+      referenceKeys: [`LEDGER_TXN:${finId}`],
+      voidReason: `Ledger entry deleted (${animal.tag_id})`,
+    })
 
-  return redirect(`/animals/${id}`)
-}
+    return redirect(`/animals/${id}`)
+  }
 
   // 6. Server Action: Add Medical / Vaccination Log
   const addMedicalLog = async (formData: FormData) => {
@@ -384,23 +392,24 @@ const deleteFinancialLog = async (formData: FormData) => {
   const initialWeight = weightLogs && weightLogs.length > 0 ? Number(weightLogs[weightLogs.length - 1].weight_kg) : null
   const netGain = latestWeight !== null && initialWeight !== null ? (latestWeight - initialWeight).toFixed(1) : null
 
-  // Exclude [VOID] entries from active financial totals, break-even, and burn rate
-  const activeFinancialLogs = (financialLogs || []).filter(f => !isVoidText(f.notes))
-
-  // Financial & P&L Calculations
-  const purchaseCost = Number(animal.cost_basis || 0)
-  const loggedExpenses = activeFinancialLogs
-    .filter(f => f.entry_type === 'Expense')
-    .reduce((sum, f) => sum + Number(f.amount || 0), 0)
-  const loggedRevenue = activeFinancialLogs
-    .filter(f => f.entry_type === 'Revenue')
-    .reduce((sum, f) => sum + Number(f.amount || 0), 0)
+  // Admin-only financial calculations
+  const activeFinancialLogs = isAdmin ? (financialLogs || []).filter(f => !isVoidText(f.notes)) : []
+  const purchaseCost = isAdmin ? Number(animal.cost_basis || 0) : 0
+  const loggedExpenses = isAdmin
+    ? activeFinancialLogs
+        .filter(f => f.entry_type === 'Expense')
+        .reduce((sum, f) => sum + Number(f.amount || 0), 0)
+    : 0
+  const loggedRevenue = isAdmin
+    ? activeFinancialLogs
+        .filter(f => f.entry_type === 'Revenue')
+        .reduce((sum, f) => sum + Number(f.amount || 0), 0)
+    : 0
 
   const isSelfOwned = animal.ownership === 'Self'
   const totalCostOutflow = (isSelfOwned ? purchaseCost : 0) + loggedExpenses
   const netPnL = loggedRevenue - totalCostOutflow
 
-  // Shared Break-Even & Daily Burn Projection for Farm-Owned (Self) Animals
   const todayStr = new Date().toISOString().split('T')[0]
   const acqDateStr = animal.acquisition_date ? String(animal.acquisition_date).split('T')[0] : null
   const activeDays = acqDateStr
@@ -422,8 +431,8 @@ const deleteFinancialLog = async (formData: FormData) => {
     extraCost30,
     extraCost60,
   } = calculateAnimalBreakEven({
-    purchaseCost: isSelfOwned ? purchaseCost : 0,
-    loggedExpenses,
+    purchaseCost: isAdmin && isSelfOwned ? purchaseCost : 0,
+    loggedExpenses: isAdmin ? loggedExpenses : 0,
     activeDays,
     latestWeight,
     adgKgPerDay,
@@ -432,35 +441,32 @@ const deleteFinancialLog = async (formData: FormData) => {
     agentFeeCost,
   })
 
-  // Phase 4: 60/20/20 Sale Proceeds Split Preview / Executed Split
   const targetMarginSalePrice = Math.round(breakEvenToday * 1.25)
   const splitPreview = computeSaleProceedsSplit(targetMarginSalePrice)
   const executedSaleSplit =
-    animal.status === 'Sold' && Number(animal.sale_price) > 0
+    isAdmin && animal.status === 'Sold' && Number(animal.sale_price) > 0
       ? computeSaleProceedsSplit(Number(animal.sale_price))
       : null
 
-// Upcoming / Overdue Medical Alerts (within next 7 days or past due)
-// FIX: Har Type + Medicine ki sirf LATEST entry se alert banao, purani ignore karo
-const sevenDaysFromNow = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-const dueAlerts = (() => {
-  const latestByKey = new Map<string, any>()
-  ;(medicalLogs || []).forEach(m => {
-    if (!m.next_due_date) return
-    const key = `${m.treatment_type}__${m.medicine_name}`
-    const existing = latestByKey.get(key)
-    const dueStr = String(m.next_due_date).split('T')[0]
-    const givenStr = String((m as any).administered_date || '').split('T')[0]
-    const existingGivenStr = existing ? String((existing as any).administered_date || '').split('T')[0] : ''
-    // Latest = sabse nayi Date Given, agar wo na ho to sabse aage wali Next Due
-    if (!existing || givenStr > existingGivenStr || (givenStr === existingGivenStr && dueStr > String(existing.next_due_date).split('T')[0])) {
-      latestByKey.set(key, m)
-    }
-  })
-  return Array.from(latestByKey.values()).filter(m => m.next_due_date && String(m.next_due_date).split('T')[0] <= sevenDaysFromNow)
-})()
+  // Upcoming / Overdue Medical Alerts (within next 7 days or past due)
+  const sevenDaysFromNow = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+  const dueAlerts = (() => {
+    const latestByKey = new Map<string, any>()
+    ;(medicalLogs || []).forEach(m => {
+      if (!m.next_due_date) return
+      const key = `${m.treatment_type}__${m.medicine_name}`
+      const existing = latestByKey.get(key)
+      const dueStr = String(m.next_due_date).split('T')[0]
+      const givenStr = String((m as any).administered_date || '').split('T')[0]
+      const existingGivenStr = existing ? String((existing as any).administered_date || '').split('T')[0] : ''
+      if (!existing || givenStr > existingGivenStr || (givenStr === existingGivenStr && dueStr > String(existing.next_due_date).split('T')[0])) {
+        latestByKey.set(key, m)
+      }
+    })
+    return Array.from(latestByKey.values()).filter(m => m.next_due_date && String(m.next_due_date).split('T')[0] <= sevenDaysFromNow)
+  })()
 
-  // Unified Chronological Activity Timeline
+  // Unified Chronological Activity Timeline (Admin Only)
   type TimelineItem = {
     date: string
     title: string
@@ -470,44 +476,46 @@ const dueAlerts = (() => {
 
   const timelineEvents: TimelineItem[] = []
 
-  if (animal.acquisition_date) {
-    timelineEvents.push({
-      date: String(animal.acquisition_date).split('T')[0],
-      title: 'Animal Onboarded',
-      subtitle: `${isSelfOwned ? 'Farm Stock' : `Palai (${animal.client_name})`}`,
-      badgeColor: 'bg-slate-800',
+  if (isAdmin) {
+    if (animal.acquisition_date) {
+      timelineEvents.push({
+        date: String(animal.acquisition_date).split('T')[0],
+        title: 'Animal Onboarded',
+        subtitle: `${isSelfOwned ? 'Farm Stock' : `Palai (${animal.client_name})`}`,
+        badgeColor: 'bg-slate-800',
+      })
+    }
+
+    ;(weightLogs || []).forEach(w => {
+      timelineEvents.push({
+        date: String(w.recorded_date).split('T')[0],
+        title: `Weight Logged: ${w.weight_kg} kg`,
+        subtitle: w.notes || 'Routine weight check',
+        badgeColor: 'bg-green-600',
+      })
     })
+
+    ;(medicalLogs || []).forEach(m => {
+      timelineEvents.push({
+        date: String(m.administered_date).split('T')[0],
+        title: `${m.treatment_type}: ${m.medicine_name}`,
+        subtitle: m.dosage ? `Dosage: ${m.dosage}` : (m.notes || 'Health care logged'),
+        badgeColor: 'bg-blue-600',
+      })
+    })
+
+    ;(financialLogs || []).forEach(f => {
+      const voidFlag = isVoidText(f.notes)
+      timelineEvents.push({
+        date: String(f.transaction_date).split('T')[0],
+        title: `${voidFlag ? '[VOID] ' : ''}${f.entry_type}: Rs. ${Number(f.amount).toLocaleString()}`,
+        subtitle: f.category,
+        badgeColor: voidFlag ? 'bg-slate-400' : f.entry_type === 'Revenue' ? 'bg-emerald-600' : 'bg-rose-600',
+      })
+    })
+
+    timelineEvents.sort((a, b) => b.date.localeCompare(a.date))
   }
-
-  ;(weightLogs || []).forEach(w => {
-    timelineEvents.push({
-      date: String(w.recorded_date).split('T')[0],
-      title: `Weight Logged: ${w.weight_kg} kg`,
-      subtitle: w.notes || 'Routine weight check',
-      badgeColor: 'bg-green-600',
-    })
-  })
-
-  ;(medicalLogs || []).forEach(m => {
-    timelineEvents.push({
-      date: String(m.administered_date).split('T')[0],
-      title: `${m.treatment_type}: ${m.medicine_name}`,
-      subtitle: m.dosage ? `Dosage: ${m.dosage}` : (m.notes || 'Health care logged'),
-      badgeColor: 'bg-blue-600',
-    })
-  })
-
-  ;(financialLogs || []).forEach(f => {
-    const voidFlag = isVoidText(f.notes)
-    timelineEvents.push({
-      date: String(f.transaction_date).split('T')[0],
-      title: `${voidFlag ? '[VOID] ' : ''}${f.entry_type}: Rs. ${Number(f.amount).toLocaleString()}`,
-      subtitle: f.category,
-      badgeColor: voidFlag ? 'bg-slate-400' : f.entry_type === 'Revenue' ? 'bg-emerald-600' : 'bg-rose-600',
-    })
-  })
-
-  timelineEvents.sort((a, b) => b.date.localeCompare(a.date))
 
   // QR Code URL
   const animalProfileUrl = `https://livestock-saas.vercel.app/animals/${animal.id}`
@@ -549,13 +557,15 @@ const dueAlerts = (() => {
           </div>
 
           <div className="flex items-center gap-2">
-            <Link
-              href={`/animals/${animal.id}/statement`}
-              target="_blank"
-              className="px-4 py-2 bg-emerald-600 text-white hover:bg-emerald-700 rounded-xl text-sm font-semibold shadow-xs transition flex items-center gap-1.5"
-            >
-              📄 Export Statement
-            </Link>
+            {isAdmin && (
+              <Link
+                href={`/animals/${animal.id}/statement`}
+                target="_blank"
+                className="px-4 py-2 bg-emerald-600 text-white hover:bg-emerald-700 rounded-xl text-sm font-semibold shadow-xs transition flex items-center gap-1.5"
+              >
+                📄 Export Statement
+              </Link>
+            )}
             <Link
               href={`/animals/${animal.id}/edit`}
               className="px-4 py-2 bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 rounded-xl text-sm font-medium transition"
@@ -608,8 +618,8 @@ const dueAlerts = (() => {
           </div>
         )}
 
-        {/* Break-Even & Per-KG / Future Projection Engine (Farm-Owned / Self Animals) */}
-        {isSelfOwned && (
+        {/* Break-Even & Per-KG / Future Projection Engine (Admin Only) */}
+        {isAdmin && isSelfOwned && (
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-6 py-4 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div>
@@ -634,7 +644,6 @@ const dueAlerts = (() => {
             </div>
 
             <div className="p-6 space-y-5">
-              {/* Selling Cost Assumptions Form */}
               <form method="GET" action={`/animals/${animal.id}`} className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 bg-slate-50 rounded-xl border border-slate-200">
                 {editLogId && <input type="hidden" name="editLogId" value={editLogId} />}
                 <div>
@@ -681,9 +690,7 @@ const dueAlerts = (() => {
                 </div>
               </form>
 
-              {/* Horizon Cards: Today vs +30 Days vs +60 Days */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* Today */}
                 <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-1.5">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">Today Break-Even Sale</p>
                   <p className="text-2xl font-bold font-mono text-slate-900">Rs. {breakEvenToday.toLocaleString()}</p>
@@ -697,7 +704,6 @@ const dueAlerts = (() => {
                   </p>
                 </div>
 
-                {/* +30 Days */}
                 <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">+30 Days Break-Even</p>
                   <p className="text-2xl font-bold font-mono text-slate-900">Rs. {breakEven30Days.toLocaleString()}</p>
@@ -711,7 +717,6 @@ const dueAlerts = (() => {
                   </p>
                 </div>
 
-                {/* +60 Days */}
                 <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">+60 Days Break-Even</p>
                   <p className="text-2xl font-bold font-mono text-slate-900">Rs. {breakEven60Days.toLocaleString()}</p>
@@ -726,7 +731,6 @@ const dueAlerts = (() => {
                 </div>
               </div>
 
-              {/* Opportunity & Growth Note */}
               <div className="px-4 py-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <span>
                   <strong>Holding Opportunity Check:</strong> Keeping for 30 days adds <strong>Rs. {extraCost30.toLocaleString()}</strong> in burn
@@ -739,7 +743,6 @@ const dueAlerts = (() => {
                 )}
               </div>
 
-              {/* Phase 4: 60/20/20 Sale Split & Mortality 10% Emergency Claim Action Bar */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
                 <div className="p-4 rounded-xl bg-slate-900 text-white space-y-2.5">
                   <div className="flex items-center justify-between">
@@ -832,46 +835,48 @@ const dueAlerts = (() => {
 
           {/* Left Column */}
           <div className="space-y-6">
-            {/* Ownership & Financial Card */}
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-              <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Financial & Ownership</h3>
+            {/* Ownership & Financial Card (Admin Only) */}
+            {isAdmin && (
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Financial & Ownership</h3>
 
-              <div>
-                <p className="text-xs text-slate-500">Ownership Structure</p>
-                <p className="text-sm font-semibold text-slate-900 mt-0.5">
-                  {isSelfOwned ? 'Self (Farm Owned)' : `Palai (${animal.client_name})`}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-xs text-slate-500">Cost Basis / Purchase Price</p>
-                <p className="text-sm font-semibold text-slate-900 mt-0.5">Rs. {purchaseCost.toLocaleString()}</p>
-              </div>
-
-              {animal.ownership === 'Client' && (
                 <div>
-                  <p className="text-xs text-slate-500">Monthly Boarding Rate</p>
-                  <p className="text-sm font-semibold text-purple-700 mt-0.5">Rs. {Number(animal.monthly_boarding_rate || 0).toLocaleString()}</p>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <div>
-                  <p className="text-xs text-slate-500">Onboarding Date</p>
-                  <p className="text-sm font-semibold text-slate-900 mt-0.5 font-mono">
-                    {formatDateDDMMYYYY(animal.acquisition_date)}
+                  <p className="text-xs text-slate-500">Ownership Structure</p>
+                  <p className="text-sm font-semibold text-slate-900 mt-0.5">
+                    {isSelfOwned ? 'Self (Farm Owned)' : `Palai (${animal.client_name})`}
                   </p>
                 </div>
-                {animal.dob && (
+
+                <div>
+                  <p className="text-xs text-slate-500">Cost Basis / Purchase Price</p>
+                  <p className="text-sm font-semibold text-slate-900 mt-0.5">Rs. {purchaseCost.toLocaleString()}</p>
+                </div>
+
+                {animal.ownership === 'Client' && (
                   <div>
-                    <p className="text-xs text-slate-500">Date of Birth</p>
-                    <p className="text-sm font-semibold text-slate-900 mt-0.5 font-mono">
-                      {formatDateDDMMYYYY(animal.dob)}
-                    </p>
+                    <p className="text-xs text-slate-500">Monthly Boarding Rate</p>
+                    <p className="text-sm font-semibold text-purple-700 mt-0.5">Rs. {Number(animal.monthly_boarding_rate || 0).toLocaleString()}</p>
                   </div>
                 )}
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <p className="text-xs text-slate-500">Onboarding Date</p>
+                    <p className="text-sm font-semibold text-slate-900 mt-0.5 font-mono">
+                      {formatDateDDMMYYYY(animal.acquisition_date)}
+                    </p>
+                  </div>
+                  {animal.dob && (
+                    <div>
+                      <p className="text-xs text-slate-500">Date of Birth</p>
+                      <p className="text-sm font-semibold text-slate-900 mt-0.5 font-mono">
+                        {formatDateDDMMYYYY(animal.dob)}
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Smart QR Code Ear Tag Card */}
             <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm text-center space-y-4">
@@ -907,31 +912,33 @@ const dueAlerts = (() => {
               </a>
             </div>
 
-            {/* Unified Chronological Activity Timeline */}
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Activity Timeline</h3>
-                <span className="text-[11px] text-slate-400">{timelineEvents.length} events</span>
-              </div>
+            {/* Unified Chronological Activity Timeline (Admin Only) */}
+            {isAdmin && (
+              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Activity Timeline</h3>
+                  <span className="text-[11px] text-slate-400">{timelineEvents.length} events</span>
+                </div>
 
-              <div className="relative pl-4 border-l-2 border-slate-200 space-y-4 max-h-96 overflow-y-auto">
-                {timelineEvents.length > 0 ? (
-                  timelineEvents.slice(0, 15).map((ev, idx) => (
-                    <div key={idx} className="relative">
-                      <span className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-white ${ev.badgeColor}`}></span>
-                      <p className="text-[11px] font-mono text-slate-400">{formatDateDDMMYYYY(ev.date)}</p>
-                      <p className="text-xs font-semibold text-slate-800">{ev.title}</p>
-                      <p className="text-[11px] text-slate-500">{ev.subtitle}</p>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-xs text-slate-400">No activity recorded yet.</p>
-                )}
+                <div className="relative pl-4 border-l-2 border-slate-200 space-y-4 max-h-96 overflow-y-auto">
+                  {timelineEvents.length > 0 ? (
+                    timelineEvents.slice(0, 15).map((ev, idx) => (
+                      <div key={idx} className="relative">
+                        <span className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-white ${ev.badgeColor}`}></span>
+                        <p className="text-[11px] font-mono text-slate-400">{formatDateDDMMYYYY(ev.date)}</p>
+                        <p className="text-xs font-semibold text-slate-800">{ev.title}</p>
+                        <p className="text-[11px] text-slate-500">{ev.subtitle}</p>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-xs text-slate-400">No activity recorded yet.</p>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
-          {/* Right Column: Weight, Medical/Vaccination & Financial Ledgers */}
+          {/* Right Column: Weight, Medical/Vaccination & (Admin Only) Financial Ledgers */}
           <div className="lg:col-span-2 space-y-6">
 
             {/* Growth Summary Mini-Bar */}
@@ -1266,170 +1273,172 @@ const dueAlerts = (() => {
               </div>
             </div>
 
-            {/* Automated Financial Ledger & Live P&L */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-100 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <div>
-                  <h3 className="font-bold text-sm">Automated Financial Ledger & P&L</h3>
-                  <p className="text-[11px] text-slate-400">Track per-animal expenses, Palai fees & real-time profitability (VOID excluded from totals)</p>
+            {/* Automated Financial Ledger & Live P&L (Admin Only) */}
+            {isAdmin && (
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-100 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-sm">Automated Financial Ledger & P&L</h3>
+                    <p className="text-[11px] text-slate-400">Track per-animal expenses, Palai fees & real-time profitability (VOID excluded from totals)</p>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs font-mono">
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-rose-300">
+                      Outflow: Rs. {totalCostOutflow.toLocaleString()}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-emerald-300">
+                      Inflow: Rs. {loggedRevenue.toLocaleString()}
+                    </span>
+                    <span className={`px-2.5 py-1 rounded-lg font-bold ${netPnL >= 0 ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500 text-white'}`}>
+                      Net P&L: {netPnL >= 0 ? `+Rs. ${netPnL.toLocaleString()}` : `-Rs. ${Math.abs(netPnL).toLocaleString()}`}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3 text-xs font-mono">
-                  <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-rose-300">
-                    Outflow: Rs. {totalCostOutflow.toLocaleString()}
-                  </span>
-                  <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-emerald-300">
-                    Inflow: Rs. {loggedRevenue.toLocaleString()}
-                  </span>
-                  <span className={`px-2.5 py-1 rounded-lg font-bold ${netPnL >= 0 ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500 text-white'}`}>
-                    Net P&L: {netPnL >= 0 ? `+Rs. ${netPnL.toLocaleString()}` : `-Rs. ${Math.abs(netPnL).toLocaleString()}`}
-                  </span>
-                </div>
-              </div>
 
-              {/* Add Financial Entry Form */}
-              <div className="p-6 border-b border-slate-100 bg-slate-50/50">
-                <form action={addFinancialLog} className="grid grid-cols-1 sm:grid-cols-5 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Type *</label>
-                    <select
-                      name="entry_type"
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-green-600"
-                    >
-                      <option value="Expense">Expense (-)</option>
-                      <option value="Revenue">Revenue (+)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Category *</label>
-                    <select
-                      name="category"
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-green-600"
-                    >
-                      <option value="Feed & Ration">Feed & Ration</option>
-                      <option value="Medicine & Vaccine">Medicine & Vaccine</option>
-                      <option value="Palai Monthly Fee">Palai Monthly Fee</option>
-                      <option value="Sale / Qurbani">Sale / Qurbani</option>
-                      <option value="Transport / Mandi">Transport / Mandi</option>
-                      <option value="Other">Other</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Amount (PKR) *</label>
-                    <input
-                      name="amount"
-                      type="number"
-                      step="1"
-                      required
-                      placeholder="e.g., 5000"
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono focus:ring-2 focus:ring-green-600"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Date *</label>
-                    <input
-                      name="transaction_date"
-                      type="date"
-                      required
-                      defaultValue={todayStr}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-green-600"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Notes</label>
-                    <div className="flex gap-1.5">
-                      <input
-                        name="notes"
-                        type="text"
-                        placeholder="Optional..."
-                        className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-green-600"
-                      />
-                      <button
-                        type="submit"
-                        className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold shrink-0 transition"
+                {/* Add Financial Entry Form */}
+                <div className="p-6 border-b border-slate-100 bg-slate-50/50">
+                  <form action={addFinancialLog} className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Type *</label>
+                      <select
+                        name="entry_type"
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-green-600"
                       >
-                        Add
-                      </button>
+                        <option value="Expense">Expense (-)</option>
+                        <option value="Revenue">Revenue (+)</option>
+                      </select>
                     </div>
-                  </div>
-                </form>
-              </div>
 
-              {/* Financial Transactions Table */}
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-slate-100">
-                  <thead className="bg-slate-50">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Date (DD/MM/YYYY)</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Category</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Amount</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Notes</th>
-                      <th className="px-6 py-3 text-right text-xs font-semibold text-slate-500 uppercase">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-white divide-y divide-slate-100">
-                    {financialLogs && financialLogs.length > 0 ? (
-                      financialLogs.map((fin) => {
-                        const isVoid = isVoidText(fin.notes)
-                        return (
-                          <tr key={fin.id} className={isVoid ? 'bg-slate-50/80 opacity-65' : 'hover:bg-slate-50 transition-colors'}>
-                            <td className="px-6 py-3.5 text-xs font-mono text-slate-700">
-                              {formatDateDDMMYYYY(fin.transaction_date)}
-                            </td>
-                            <td className="px-6 py-3.5">
-                              <div className="flex items-center gap-1.5">
-                                <span className={`inline-flex items-center px-2.5 py-0.5 text-[11px] font-semibold rounded-full ${
-                                  fin.entry_type === 'Revenue'
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
-                                }`}>
-                                  {fin.category}
-                                </span>
-                                {isVoid && (
-                                  <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-900 border border-amber-300">
-                                    VOID
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className={`px-6 py-3.5 text-xs font-bold font-mono ${
-                              isVoid
-                                ? 'line-through text-slate-400'
-                                : fin.entry_type === 'Revenue'
-                                ? 'text-emerald-700'
-                                : 'text-rose-700'
-                            }`}>
-                              {fin.entry_type === 'Revenue' ? '+' : '-'} Rs. {Number(fin.amount).toLocaleString()}
-                            </td>
-                            <td className="px-6 py-3.5 text-xs text-slate-500">{fin.notes || '—'}</td>
-                            <td className="px-6 py-3.5 text-right">
-                              <form action={deleteFinancialLog} className="inline-block">
-                                <input type="hidden" name="finId" value={fin.id} />
-                                <button
-                                  type="submit"
-                                  className="px-2.5 py-1 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-medium transition"
-                                >
-                                  Delete
-                                </button>
-                              </form>
-                            </td>
-                          </tr>
-                        )
-                      })
-                    ) : (
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Category *</label>
+                      <select
+                        name="category"
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-green-600"
+                      >
+                        <option value="Feed & Ration">Feed & Ration</option>
+                        <option value="Medicine & Vaccine">Medicine & Vaccine</option>
+                        <option value="Palai Monthly Fee">Palai Monthly Fee</option>
+                        <option value="Sale / Qurbani">Sale / Qurbani</option>
+                        <option value="Transport / Mandi">Transport / Mandi</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Amount (PKR) *</label>
+                      <input
+                        name="amount"
+                        type="number"
+                        step="1"
+                        required
+                        placeholder="e.g., 5000"
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono focus:ring-2 focus:ring-green-600"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Date *</label>
+                      <input
+                        name="transaction_date"
+                        type="date"
+                        required
+                        defaultValue={todayStr}
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-green-600"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Notes</label>
+                      <div className="flex gap-1.5">
+                        <input
+                          name="notes"
+                          type="text"
+                          placeholder="Optional..."
+                          className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-green-600"
+                        />
+                        <button
+                          type="submit"
+                          className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold shrink-0 transition"
+                        >
+                          Add
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+
+                {/* Financial Transactions Table */}
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-100">
+                    <thead className="bg-slate-50">
                       <tr>
-                        <td colSpan={5} className="px-6 py-8 text-center text-slate-400 text-xs">
-                          No financial transactions logged yet. Purchase Cost Basis (Rs. {purchaseCost.toLocaleString()}) is already factored into Net P&L.
-                        </td>
+                        <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Date (DD/MM/YYYY)</th>
+                        <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Category</th>
+                        <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Amount</th>
+                        <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Notes</th>
+                        <th className="px-6 py-3 text-right text-xs font-semibold text-slate-500 uppercase">Action</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="bg-white divide-y divide-slate-100">
+                      {financialLogs && financialLogs.length > 0 ? (
+                        financialLogs.map((fin) => {
+                          const isVoid = isVoidText(fin.notes)
+                          return (
+                            <tr key={fin.id} className={isVoid ? 'bg-slate-50/80 opacity-65' : 'hover:bg-slate-50 transition-colors'}>
+                              <td className="px-6 py-3.5 text-xs font-mono text-slate-700">
+                                {formatDateDDMMYYYY(fin.transaction_date)}
+                              </td>
+                              <td className="px-6 py-3.5">
+                                <div className="flex items-center gap-1.5">
+                                  <span className={`inline-flex items-center px-2.5 py-0.5 text-[11px] font-semibold rounded-full ${
+                                    fin.entry_type === 'Revenue'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  }`}>
+                                    {fin.category}
+                                  </span>
+                                  {isVoid && (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                      VOID
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className={`px-6 py-3.5 text-xs font-bold font-mono ${
+                                isVoid
+                                  ? 'line-through text-slate-400'
+                                  : fin.entry_type === 'Revenue'
+                                  ? 'text-emerald-700'
+                                  : 'text-rose-700'
+                              }`}>
+                                {fin.entry_type === 'Revenue' ? '+' : '-'} Rs. {Number(fin.amount).toLocaleString()}
+                              </td>
+                              <td className="px-6 py-3.5 text-xs text-slate-500">{fin.notes || '—'}</td>
+                              <td className="px-6 py-3.5 text-right">
+                                <form action={deleteFinancialLog} className="inline-block">
+                                  <input type="hidden" name="finId" value={fin.id} />
+                                  <button
+                                    type="submit"
+                                    className="px-2.5 py-1 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-medium transition"
+                                  >
+                                    Delete
+                                  </button>
+                                </form>
+                              </td>
+                            </tr>
+                          )
+                        })
+                      ) : (
+                        <tr>
+                          <td colSpan={5} className="px-6 py-8 text-center text-slate-400 text-xs">
+                            No financial transactions logged yet. Purchase Cost Basis (Rs. {purchaseCost.toLocaleString()}) is already factored into Net P&L.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+            )}
 
           </div>
 

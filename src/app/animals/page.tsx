@@ -60,12 +60,13 @@ export default async function AnimalsMasterPage({
   if (!user) return redirect('/login')
   if (!farm) return redirect('/onboarding')
 
+  const isAdmin = role === 'admin'
   const supabase = await createClient()
 
   const [
     { data: animals, error },
     { data: weightLogs },
-    { data: financialLogs },
+    financialRes,
     { data: medicalLogs },
   ] = await Promise.all([
     supabase
@@ -78,10 +79,12 @@ export default async function AnimalsMasterPage({
       .select('animal_id, weight_kg, recorded_date')
       .eq('farm_id', farm.id)
       .order('recorded_date', { ascending: false }),
-    supabase
-      .from('animal_financial_logs')
-      .select('animal_id, entry_type, amount, notes')
-      .eq('farm_id', farm.id),
+    isAdmin
+      ? supabase
+          .from('animal_financial_logs')
+          .select('animal_id, entry_type, amount, notes')
+          .eq('farm_id', farm.id)
+      : Promise.resolve({ data: [] as any[] }),
     supabase
       .from('animal_medical_logs')
       .select('id, animal_id, treatment_type, medicine_name, next_due_date')
@@ -90,6 +93,7 @@ export default async function AnimalsMasterPage({
       .order('next_due_date', { ascending: true }),
   ])
 
+  const financialLogs = isAdmin ? financialRes.data : []
   const todayStr = new Date().toISOString().split('T')[0]
 
   const weightLogsByAnimal: Record<string, Array<{ weight_kg: number | string; recorded_date: string }>> = {}
@@ -103,21 +107,39 @@ export default async function AnimalsMasterPage({
   })
 
   const expenseByAnimal: Record<string, number> = {}
-  ;(financialLogs || []).forEach(f => {
-    if (!f.animal_id || f.entry_type !== 'Expense' || isVoidText(f.notes)) return
-    expenseByAnimal[f.animal_id] = (expenseByAnimal[f.animal_id] || 0) + (Number(f.amount) || 0)
-  })
+  if (isAdmin) {
+    ;(financialLogs || []).forEach(f => {
+      if (!f.animal_id || f.entry_type !== 'Expense' || isVoidText(f.notes)) return
+      expenseByAnimal[f.animal_id] = (expenseByAnimal[f.animal_id] || 0) + (Number(f.amount) || 0)
+    })
+  }
 
   const enrichedAnimals: AnimalItem[] = (animals || []).map(a => {
+    const aWeights = weightLogsByAnimal[a.id] || []
+    const latestWeight = aWeights.length > 0 ? Number(aWeights[0].weight_kg) : null
+
     if (a.ownership !== 'Self') {
       return {
         ...a,
+        cost_basis: isAdmin ? Number(a.cost_basis || 0) : 0,
         breakEven: null,
       }
     }
 
-    const aWeights = weightLogsByAnimal[a.id] || []
-    const latestWeight = aWeights.length > 0 ? Number(aWeights[0].weight_kg) : null
+    if (!isAdmin) {
+      return {
+        ...a,
+        cost_basis: 0,
+        breakEven: latestWeight !== null
+          ? {
+              breakEvenToday: 0,
+              perKgToday: null,
+              latestWeight,
+            }
+          : null,
+      }
+    }
+
     const adgKgPerDay = calculateAdgKgPerDay(aWeights)
     const loggedExpenses = expenseByAnimal[a.id] || 0
     const purchaseCost = Number(a.cost_basis || 0)
@@ -134,6 +156,7 @@ export default async function AnimalsMasterPage({
 
     return {
       ...a,
+      cost_basis: purchaseCost,
       breakEven: {
         breakEvenToday: res.breakEvenToday,
         perKgToday: res.perKgToday,
@@ -151,53 +174,55 @@ export default async function AnimalsMasterPage({
   sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7)
   const sevenDaysStr = sevenDaysFromNow.toISOString().split('T')[0]
 
-const dueMedicalReminders = (() => {
-  // 1. Har janwar + dawai ka sirf LATEST record rakho, purane ignore karo
-  const latestByKey = new Map<string, any>()
-  ;(medicalLogs || []).forEach(m => {
-    if (!m.next_due_date) return
-    const key = `${m.animal_id}__${m.treatment_type}__${m.medicine_name}`
-    const existing = latestByKey.get(key)
-    const dueStr = String(m.next_due_date).split('T')[0]
-    if (!existing || dueStr > String(existing.next_due_date).split('T')[0]) {
-      latestByKey.set(key, m)
-    }
-  })
-
-  // 2. Ab sirf latest wali se reminder banao
-  return Array.from(latestByKey.values())
-    .filter(m => {
-      const ani = animalMapById[m.animal_id]
-      if (!ani || ani.status !== 'Active' || !m.next_due_date) return false
+  const dueMedicalReminders = (() => {
+    const latestByKey = new Map<string, any>()
+    ;(medicalLogs || []).forEach(m => {
+      if (!m.next_due_date) return
+      const key = `${m.animal_id}__${m.treatment_type}__${m.medicine_name}`
+      const existing = latestByKey.get(key)
       const dueStr = String(m.next_due_date).split('T')[0]
-      return dueStr <= sevenDaysStr
-    })
-    .map(m => {
-      const dueStr = String(m.next_due_date).split('T')[0]
-      const ani = animalMapById[m.animal_id]
-      return {
-        id: m.id,
-        animal_id: m.animal_id,
-        tag_id: ani?.tag_id || 'Unknown',
-        species: ani?.species || '',
-        treatment_type: m.treatment_type,
-        medicine_name: m.medicine_name,
-        due_date: dueStr,
-        isOverdue: dueStr < todayStr,
+      if (!existing || dueStr > String(existing.next_due_date).split('T')[0]) {
+        latestByKey.set(key, m)
       }
     })
-})()
+
+    return Array.from(latestByKey.values())
+      .filter(m => {
+        const ani = animalMapById[m.animal_id]
+        if (!ani || ani.status !== 'Active' || !m.next_due_date) return false
+        const dueStr = String(m.next_due_date).split('T')[0]
+        return dueStr <= sevenDaysStr
+      })
+      .map(m => {
+        const dueStr = String(m.next_due_date).split('T')[0]
+        const ani = animalMapById[m.animal_id]
+        return {
+          id: m.id,
+          animal_id: m.animal_id,
+          tag_id: ani?.tag_id || 'Unknown',
+          species: ani?.species || '',
+          treatment_type: m.treatment_type,
+          medicine_name: m.medicine_name,
+          due_date: dueStr,
+          isOverdue: dueStr < todayStr,
+        }
+      })
+  })()
 
   // 1. Delete Single Animal
   const deleteAction = async (formData: FormData) => {
     'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user) return redirect('/login')
+    if (!auth.farm) return redirect('/onboarding')
+
     const animalId = formData.get('animalId') as string
     const supabaseClient = await createClient()
     const { error: delErr } = await supabaseClient
       .from('livestock_master')
       .delete()
       .eq('id', animalId)
-      .eq('farm_id', farm.id)
+      .eq('farm_id', auth.farm.id)
 
     if (delErr) return redirect(`/animals?error=${encodeURIComponent(delErr.message)}`)
     return redirect(`/animals?msg=${encodeURIComponent('Animal deleted successfully.')}`)
@@ -206,6 +231,10 @@ const dueMedicalReminders = (() => {
   // 2. Bulk Update / Delete Selected Animals
   const bulkUpdateAction = async (formData: FormData) => {
     'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user) return redirect('/login')
+    if (!auth.farm) return redirect('/onboarding')
+
     const rawIds = (formData.get('selectedIds') as string) || '[]'
     const bulkAction = (formData.get('bulkAction') as string) || ''
 
@@ -227,7 +256,7 @@ const dueMedicalReminders = (() => {
         .from('livestock_master')
         .delete()
         .in('id', ids)
-        .eq('farm_id', farm.id)
+        .eq('farm_id', auth.farm.id)
 
       if (bulkDelErr) return redirect(`/animals?error=${encodeURIComponent(bulkDelErr.message)}`)
       return redirect(`/animals?msg=${encodeURIComponent(`Deleted ${ids.length} selected animal(s).`)}`)
@@ -237,7 +266,7 @@ const dueMedicalReminders = (() => {
       .from('livestock_master')
       .update({ status: bulkAction })
       .in('id', ids)
-      .eq('farm_id', farm.id)
+      .eq('farm_id', auth.farm.id)
 
     if (updErr) return redirect(`/animals?error=${encodeURIComponent(updErr.message)}`)
     return redirect(`/animals?msg=${encodeURIComponent(`Updated ${ids.length} animal(s) to "${bulkAction}".`)}`)
@@ -246,6 +275,11 @@ const dueMedicalReminders = (() => {
   // 3. Bulk CSV Import Action
   const bulkImportAction = async (formData: FormData) => {
     'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user) return redirect('/login')
+    if (!auth.farm) return redirect('/onboarding')
+
+    const userIsAdmin = auth.role === 'admin'
     const rawRows = (formData.get('csvRows') as string) || '[]'
     let rows: Array<Record<string, string>> = []
     try {
@@ -259,14 +293,15 @@ const dueMedicalReminders = (() => {
     }
 
     const inserts = rows.map((r, idx) => ({
-      farm_id: farm.id,
+      farm_id: auth.farm!.id,
       tag_id: r.tag_id || `TAG-${Date.now()}-${idx + 1}`,
       species: r.species || 'Goat',
       breed_name: r.breed_name || null,
       sex: r.sex || 'Male',
       ownership: r.ownership === 'Client' ? 'Client' : 'Self',
       client_name: r.client_name || null,
-      cost_basis: parseFloat(r.cost_basis || '0') || 0,
+      cost_basis: userIsAdmin ? (parseFloat(r.cost_basis || '0') || 0) : 0,
+      monthly_boarding_rate: userIsAdmin ? (parseFloat(r.monthly_boarding_rate || '0') || 0) : 0,
       acquisition_date: normalizeDateToISO(r.acquisition_date),
       status: 'Active',
     }))
@@ -281,6 +316,10 @@ const dueMedicalReminders = (() => {
   // 4. Bulk Weight Log Action
   const bulkWeightLogAction = async (formData: FormData) => {
     'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user) return redirect('/login')
+    if (!auth.farm) return redirect('/onboarding')
+
     const rawEntries = (formData.get('weightEntries') as string) || '[]'
     const recorded_date = normalizeDateToISO((formData.get('recorded_date') as string) || '')
     const notes = ((formData.get('notes') as string) || '').trim() || 'Weekly Shed Weigh-In'
@@ -299,7 +338,7 @@ const dueMedicalReminders = (() => {
 
     const supabaseClient = await createClient()
     const inserts = valid.map(e => ({
-      farm_id: farm.id,
+      farm_id: auth.farm!.id,
       animal_id: e.animal_id,
       weight_kg: Number(e.weight_kg),
       recorded_date,
@@ -312,9 +351,16 @@ const dueMedicalReminders = (() => {
     return redirect(`/animals?msg=${encodeURIComponent(`Logged weights for ${inserts.length} animal(s) on ${recorded_date}.`)}`)
   }
 
-  // 5. Record Sale & Realized P&L Action
+  // 5. Record Sale & Realized P&L Action (Admin Only)
   const recordSaleAction = async (formData: FormData) => {
     'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user) return redirect('/login')
+    if (!auth.farm) return redirect('/onboarding')
+    if (auth.role !== 'admin') {
+      return redirect(`/animals?error=${encodeURIComponent('Unauthorized: Admin access required.')}`)
+    }
+
     const animalId = (formData.get('animalId') as string) || ''
     const salePrice = parseFloat((formData.get('sale_price') as string) || '0')
     const saleDate = normalizeDateToISO((formData.get('sale_date') as string) || '')
@@ -330,7 +376,7 @@ const dueMedicalReminders = (() => {
       .from('livestock_master')
       .select('id, tag_id, cost_basis')
       .eq('id', animalId)
-      .eq('farm_id', farm.id)
+      .eq('farm_id', auth.farm.id)
       .single()
 
     if (!animalRow) {
@@ -341,7 +387,7 @@ const dueMedicalReminders = (() => {
       .from('animal_financial_logs')
       .select('entry_type, amount, notes')
       .eq('animal_id', animalId)
-      .eq('farm_id', farm.id)
+      .eq('farm_id', auth.farm.id)
 
     const loggedExpenses = (existingFinLogs || [])
       .filter(f => f.entry_type === 'Expense' && !isVoidText(f.notes))
@@ -356,7 +402,7 @@ const dueMedicalReminders = (() => {
 
     const { error: finErr } = await supabaseClient.from('animal_financial_logs').insert([
       {
-        farm_id: farm.id,
+        farm_id: auth.farm.id,
         animal_id: animalId,
         entry_type: 'Revenue',
         category: 'Sale / Qurbani',
@@ -374,7 +420,7 @@ const dueMedicalReminders = (() => {
       .from('livestock_master')
       .update({ status: 'Sold' })
       .eq('id', animalId)
-      .eq('farm_id', farm.id)
+      .eq('farm_id', auth.farm.id)
 
     if (statusErr) {
       return redirect(`/animals?error=${encodeURIComponent('Revenue logged, but status update failed: ' + statusErr.message)}`)
@@ -393,11 +439,9 @@ const dueMedicalReminders = (() => {
   const selfCount = selfAnimals.length
   const palaiCount = palaiAnimals.length
   const activeCount = enrichedAnimals.filter(a => a.status === 'Active').length
-  const totalSelfCostBasis = selfAnimals.reduce((sum, a) => sum + (Number(a.cost_basis) || 0), 0)
-
-// Staff ko cost / break-even kabhi mat dikhao
-const safeAnimals = role === 'admin' ? enrichedAnimals : enrichedAnimals.map(a => ({ ...a, cost_basis: 0, breakEven: null }))
-const displayCostBasis = role === 'admin' ? totalSelfCostBasis : 0
+  const totalSelfCostBasis = isAdmin
+    ? selfAnimals.reduce((sum, a) => sum + (Number(a.cost_basis) || 0), 0)
+    : 0
 
   return (
     <div className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6 lg:px-8">
@@ -417,7 +461,7 @@ const displayCostBasis = role === 'admin' ? totalSelfCostBasis : 0
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {role === 'admin' && (
+            {isAdmin && (
               <Link
                 href="/finances"
                 className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-sm transition text-sm"
@@ -445,7 +489,9 @@ const displayCostBasis = role === 'admin' ? totalSelfCostBasis : 0
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-blue-600">
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Farm-Owned (Self)</p>
             <p className="text-2xl font-bold text-blue-700 font-mono mt-1">{selfCount}</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">Tracked for break-even &amp; sale</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {isAdmin ? 'Tracked for break-even & sale' : 'Farm-owned animals'}
+            </p>
           </div>
 
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-purple-600">
@@ -454,11 +500,11 @@ const displayCostBasis = role === 'admin' ? totalSelfCostBasis : 0
             <p className="text-[11px] text-slate-400 mt-0.5">Client boarding animals</p>
           </div>
 
-                    {role === 'admin' && (
+          {isAdmin && (
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-emerald-600">
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Self Cost Basis</p>
               <p className="text-2xl font-bold text-emerald-700 font-mono mt-1">
-                Rs. {displayCostBasis.toLocaleString()}
+                Rs. {totalSelfCostBasis.toLocaleString()}
               </p>
               <p className="text-[11px] text-slate-400 mt-0.5">Initial purchase outlay (Self)</p>
             </div>
@@ -526,7 +572,7 @@ const displayCostBasis = role === 'admin' ? totalSelfCostBasis : 0
 
         {/* Client View */}
         <AnimalsClientView
-          animals={safeAnimals}
+          animals={enrichedAnimals}
           role={role ?? 'staff'}
           deleteAction={deleteAction}
           bulkUpdateAction={bulkUpdateAction}

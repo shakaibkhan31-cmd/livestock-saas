@@ -114,9 +114,15 @@ export default function AnimalsClientView({
   }
 
   const downloadSampleCsv = () => {
-    const headers = 'tag_id,species,breed_name,sex,ownership,client_name,cost_basis,monthly_boarding_rate,acquisition_date'
-    const sample1 = 'G-08,Goat,Gulabi,Male,Self,,28000,0,2026-11-17'
-    const sample2 = 'G-09,Goat,Kamori,Male,Client,Zainab,0,5000,2026-11-17'
+    const headers = isAdmin
+      ? 'tag_id,species,breed_name,sex,ownership,client_name,cost_basis,monthly_boarding_rate,acquisition_date'
+      : 'tag_id,species,breed_name,sex,ownership,client_name,acquisition_date'
+    const sample1 = isAdmin
+      ? 'G-08,Goat,Gulabi,Male,Self,,28000,0,2026-11-17'
+      : 'G-08,Goat,Gulabi,Male,Self,,2026-11-17'
+    const sample2 = isAdmin
+      ? 'G-09,Goat,Kamori,Male,Client,Zainab,0,5000,2026-11-17'
+      : 'G-09,Goat,Kamori,Male,Client,Zainab,2026-11-17'
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers, sample1, sample2].join('\n')
     const link = document.createElement('a')
     link.setAttribute('href', encodeURI(csvContent))
@@ -161,32 +167,56 @@ export default function AnimalsClientView({
   }
 
   const exportFilteredCsv = () => {
-    const headers = [
-      'Tag ID',
-      'Species',
-      'Breed',
-      'Ownership',
-      'Client Name',
-      'Sex',
-      'Status',
-      'Cost Basis (PKR)',
-      'Latest Weight (KG)',
-      'Break-Even Today (PKR)',
-      'Break-Even Per KG (PKR)',
-    ]
-    const rows = filteredAnimals.map(a => [
-      a.tag_id,
-      a.species,
-      a.breed_name || '',
-      a.ownership,
-      a.client_name || '',
-      a.sex,
-      a.status,
-      a.cost_basis || 0,
-      a.breakEven?.latestWeight ?? '',
-      a.ownership === 'Self' && a.breakEven ? a.breakEven.breakEvenToday : '',
-      a.ownership === 'Self' && a.breakEven && a.breakEven.perKgToday !== null ? a.breakEven.perKgToday : '',
-    ])
+    const headers = isAdmin
+      ? [
+          'Tag ID',
+          'Species',
+          'Breed',
+          'Ownership',
+          'Client Name',
+          'Sex',
+          'Status',
+          'Cost Basis (PKR)',
+          'Latest Weight (KG)',
+          'Break-Even Today (PKR)',
+          'Break-Even Per KG (PKR)',
+        ]
+      : [
+          'Tag ID',
+          'Species',
+          'Breed',
+          'Ownership',
+          'Client Name',
+          'Sex',
+          'Status',
+          'Latest Weight (KG)',
+        ]
+    const rows = filteredAnimals.map(a =>
+      isAdmin
+        ? [
+            a.tag_id,
+            a.species,
+            a.breed_name || '',
+            a.ownership,
+            a.client_name || '',
+            a.sex,
+            a.status,
+            a.cost_basis || 0,
+            a.breakEven?.latestWeight ?? '',
+            a.ownership === 'Self' && a.breakEven ? a.breakEven.breakEvenToday : '',
+            a.ownership === 'Self' && a.breakEven && a.breakEven.perKgToday !== null ? a.breakEven.perKgToday : '',
+          ]
+        : [
+            a.tag_id,
+            a.species,
+            a.breed_name || '',
+            a.ownership,
+            a.client_name || '',
+            a.sex,
+            a.status,
+            a.breakEven?.latestWeight ?? '',
+          ]
+    )
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n')
     const link = document.createElement('a')
     link.setAttribute('href', encodeURI(csvContent))
@@ -450,13 +480,13 @@ export default function AnimalsClientView({
                     </div>
 
                     {isAdmin && (
-  <div className="text-right shrink-0">
-    <p className="text-[10px] uppercase font-semibold text-slate-400">Cost Basis</p>
-    <p className="text-xs font-mono font-bold text-slate-900">
-      Rs. {Number(animal.cost_basis || 0).toLocaleString()}
-    </p>
-  </div>
-)}
+                      <div className="text-right shrink-0">
+                        <p className="text-[10px] uppercase font-semibold text-slate-400">Cost Basis</p>
+                        <p className="text-xs font-mono font-bold text-slate-900">
+                          Rs. {Number(animal.cost_basis || 0).toLocaleString()}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
@@ -542,9 +572,13 @@ export default function AnimalsClientView({
                 <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Animal / Tag ID</th>
                 <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Species &amp; Breed</th>
                 <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Ownership</th>
-                {isAdmin && <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Break-Even (Self)</th>}
+                {isAdmin && (
+                  <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Break-Even (Self)</th>
+                )}
                 <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Status</th>
-                {isAdmin && <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Cost Basis</th>}
+                {isAdmin && (
+                  <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Cost Basis</th>
+                )}
                 <th className="px-5 py-3.5 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
@@ -605,28 +639,28 @@ export default function AnimalsClientView({
                         </span>
                       </td>
                       {isAdmin && (
-                      <td className="px-5 py-4 whitespace-nowrap">
-                        {isSelf && animal.breakEven ? (
-                          <div className="space-y-1">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-slate-900 text-amber-300">
-                              Rs. {animal.breakEven.breakEvenToday.toLocaleString()}
-                            </span>
-                            <div>
-                              {animal.breakEven.perKgToday !== null && animal.breakEven.latestWeight ? (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
-                                  Rs. {animal.breakEven.perKgToday.toLocaleString()}/kg ({animal.breakEven.latestWeight}kg)
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
-                                  No weight log
-                                </span>
-                              )}
+                        <td className="px-5 py-4 whitespace-nowrap">
+                          {isSelf && animal.breakEven ? (
+                            <div className="space-y-1">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-slate-900 text-amber-300">
+                                Rs. {animal.breakEven.breakEvenToday.toLocaleString()}
+                              </span>
+                              <div>
+                                {animal.breakEven.perKgToday !== null && animal.breakEven.latestWeight ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
+                                    Rs. {animal.breakEven.perKgToday.toLocaleString()}/kg ({animal.breakEven.latestWeight}kg)
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+                                    No weight log
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400">—</span>
-                        )}
-                      </td>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
+                        </td>
                       )}
                       <td className="px-5 py-4 whitespace-nowrap">
                         <span className={`inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-full border ${
@@ -640,9 +674,10 @@ export default function AnimalsClientView({
                         </span>
                       </td>
                       {isAdmin && (
-                      <td className="px-5 py-4 whitespace-nowrap text-sm font-semibold text-slate-900">
-                        Rs. {Number(animal.cost_basis || 0).toLocaleString()}
-                      </td>)}
+                        <td className="px-5 py-4 whitespace-nowrap text-sm font-semibold text-slate-900">
+                          Rs. {Number(animal.cost_basis || 0).toLocaleString()}
+                        </td>
+                      )}
                       <td className="px-5 py-4 whitespace-nowrap text-right text-sm font-medium space-x-1.5">
                         {isAdmin && isSelf && animal.status === 'Active' && (
                           <button
@@ -680,7 +715,7 @@ export default function AnimalsClientView({
                 })
               ) : (
                 <tr>
-                  <td colSpan={8} className="px-6 py-12 text-center text-slate-500">
+                  <td colSpan={isAdmin ? 8 : 6} className="px-6 py-12 text-center text-slate-500">
                     No animals found matching your search or filter.
                   </td>
                 </tr>
@@ -818,8 +853,8 @@ export default function AnimalsClientView({
         </div>
       )}
 
-      {/* Sale / Exit Settlement Modal with 60/20/20 Split */}
-      {saleAnimal && (
+      {/* Sale / Exit Settlement Modal with 60/20/20 Split (Admin Only) */}
+      {isAdmin && saleAnimal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-5 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-emerald-950 text-white shrink-0">

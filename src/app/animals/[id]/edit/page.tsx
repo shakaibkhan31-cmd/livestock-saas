@@ -1,6 +1,7 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
+import { getUserFarmAndRole } from '@/utils/rbac'
 
 export default async function EditAnimalPage({
   params,
@@ -13,18 +14,12 @@ export default async function EditAnimalPage({
   const resolvedSearchParams = await searchParams
   const errorMessage = resolvedSearchParams.error
 
-  const supabase = await createClient()
-
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user, farm, role } = await getUserFarmAndRole()
   if (!user) return redirect('/login')
-
-  const { data: farm } = await supabase
-    .from('farms')
-    .select('id')
-    .eq('owner_id', user.id)
-    .single()
-
   if (!farm) return redirect('/onboarding')
+
+  const isAdmin = role === 'admin'
+  const supabase = await createClient()
 
   // Fetch existing animal record
   const { data: animal, error: fetchError } = await supabase
@@ -41,6 +36,13 @@ export default async function EditAnimalPage({
   // Server Action to Update Animal Record & Photo
   const updateAnimal = async (formData: FormData) => {
     'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user) return redirect('/login')
+    if (!auth.farm) return redirect('/onboarding')
+
+    const currentFarm = auth.farm
+    const userIsAdmin = auth.role === 'admin'
+
     const tag_id = formData.get('tag_id') as string
     const species = formData.get('species') as string
     const breed_name = formData.get('breed_name') as string
@@ -51,23 +53,12 @@ export default async function EditAnimalPage({
     const dob = formData.get('dob') as string
     const acquisition_date = formData.get('acquisition_date') as string
     const status = (formData.get('status') as string) || 'Active'
-    const cost_basis = formData.get('cost_basis') as string
-    const monthly_boarding_rate = formData.get('monthly_boarding_rate') as string
+    const cost_basis = userIsAdmin ? (formData.get('cost_basis') as string) : ''
+    const monthly_boarding_rate = userIsAdmin ? (formData.get('monthly_boarding_rate') as string) : ''
     const existing_photo_url = formData.get('existing_photo_url') as string
     const photoFile = formData.get('photo') as File | null
 
     const supabaseClient = await createClient()
-
-    const { data: { user: currentUser } } = await supabaseClient.auth.getUser()
-    if (!currentUser) return redirect('/login')
-
-    const { data: currentFarm } = await supabaseClient
-      .from('farms')
-      .select('id')
-      .eq('owner_id', currentUser.id)
-      .single()
-
-    if (!currentFarm) return redirect('/onboarding')
 
     let photo_url: string | null = existing_photo_url || null
 
@@ -104,11 +95,15 @@ export default async function EditAnimalPage({
       client_phone: ownership === 'Client' ? (client_phone || null) : null,
       sex,
       status,
-      cost_basis: cost_basis ? parseFloat(cost_basis) : 0,
-      monthly_boarding_rate: ownership === 'Client' && monthly_boarding_rate ? parseFloat(monthly_boarding_rate) : 0,
       photo_url,
       dob: dob || null,
       acquisition_date: acquisition_date || null,
+    }
+
+    if (userIsAdmin) {
+      updateData.cost_basis = cost_basis ? parseFloat(cost_basis) : 0
+      updateData.monthly_boarding_rate =
+        ownership === 'Client' && monthly_boarding_rate ? parseFloat(monthly_boarding_rate) : 0
     }
 
     const { error } = await supabaseClient
@@ -139,7 +134,11 @@ export default async function EditAnimalPage({
                 {animal.tag_id}
               </span>
             </div>
-            <p className="text-sm text-slate-500 mt-0.5">Update visual photo, breed details, ownership terms, or status.</p>
+            <p className="text-sm text-slate-500 mt-0.5">
+              {isAdmin
+                ? 'Update visual photo, breed details, ownership terms, or status.'
+                : 'Update visual photo, breed details, ownership, or status.'}
+            </p>
           </div>
           <Link
             href="/animals"
@@ -265,9 +264,11 @@ export default async function EditAnimalPage({
 
             <hr className="border-slate-100" />
 
-            {/* Section 3: Ownership & Financial Terms */}
+            {/* Section 3: Ownership (Financial Terms Admin Only) */}
             <div>
-              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">3. Ownership & Financial Terms</h2>
+              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">
+                {isAdmin ? '3. Ownership & Financial Terms' : '3. Ownership'}
+              </h2>
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-2">Ownership Structure</label>
@@ -295,7 +296,7 @@ export default async function EditAnimalPage({
                   </div>
                 </div>
 
-                {/* Client Name & Boarding Rate - Visible ONLY when Palai is selected */}
+                {/* Client Name & Phone - Visible ONLY when Palai is selected */}
                 <div id="palai-section" style={{ display: isPalai ? 'block' : 'none' }} className="pt-2 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
@@ -309,42 +310,46 @@ export default async function EditAnimalPage({
                       />
                     </div>
                     <div>
-  <label className="block text-sm font-medium text-slate-700 mb-1.5">Client Phone</label>
-  <input
-    name="client_phone"
-    type="tel"
-    defaultValue={animal.client_phone || ''}
-    placeholder="03XX-XXXXXXX"
-    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
-  />
-</div>
-                    <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1.5">Monthly Boarding Rate (PKR)</label>
+                      <label className="block text-sm font-medium text-slate-700 mb-1.5">Client Phone</label>
                       <input
-                        name="monthly_boarding_rate"
+                        name="client_phone"
+                        type="tel"
+                        defaultValue={animal.client_phone || ''}
+                        placeholder="03XX-XXXXXXX"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
+                      />
+                    </div>
+                    {isAdmin && (
+                      <div>
+                        <label className="block text-sm font-medium text-slate-700 mb-1.5">Monthly Boarding Rate (PKR)</label>
+                        <input
+                          name="monthly_boarding_rate"
+                          type="number"
+                          step="0.01"
+                          defaultValue={animal.monthly_boarding_rate || 0}
+                          placeholder="0.00"
+                          className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {isAdmin && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1.5">Cost Basis / Purchase Price (PKR)</label>
+                      <input
+                        name="cost_basis"
                         type="number"
                         step="0.01"
-                        defaultValue={animal.monthly_boarding_rate || 0}
+                        defaultValue={animal.cost_basis || 0}
                         placeholder="0.00"
                         className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
                       />
                     </div>
                   </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">Cost Basis / Purchase Price (PKR)</label>
-                    <input
-                      name="cost_basis"
-                      type="number"
-                      step="0.01"
-                      defaultValue={animal.cost_basis || 0}
-                      placeholder="0.00"
-                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
-                    />
-                  </div>
-                </div>
+                )}
               </div>
             </div>
 
