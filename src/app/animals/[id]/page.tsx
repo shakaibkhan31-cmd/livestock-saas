@@ -1,7 +1,8 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
-import { getUserFarmAndRole } from '@/utils/rbac'
+import { getUserFarmAndRole, isAdminRole, isPartnerRole } from '@/utils/rbac'
+import { normalizeMusharakahTag } from '@/utils/musharakah'
 import {
   calculateAdgKgPerDay,
   calculateAnimalBreakEven,
@@ -61,8 +62,9 @@ export default async function AnimalDetailPage({
   const { user, farm, role } = await getUserFarmAndRole()
   if (!user) return redirect('/login')
   if (!farm) return redirect('/onboarding')
+  if (isPartnerRole(role)) return redirect('/musharakah')
 
-  const isAdmin = role === 'admin'
+  const isAdmin = isAdminRole(role)
   const supabase = await createClient()
 
   // Fetch animal details
@@ -74,6 +76,8 @@ export default async function AnimalDetailPage({
     .single()
 
   if (!animal) return redirect('/animals')
+
+  const currentMusharakahTag = normalizeMusharakahTag(animal.musharakah_tag)
 
   // Fetch weight logs, medical logs, and (only for admin) financial logs & wallets
   const [
@@ -106,11 +110,42 @@ export default async function AnimalDetailPage({
   const emergencyWallet = isAdmin ? wallets.find(w => w.wallet_type === 'EMERGENCY_MORTALITY') : null
   const emergencyBalance = isAdmin ? Math.max(0, Number(emergencyWallet?.current_balance || 0)) : 0
 
+  // Server Action: Update Musharakah Tag - Admin Only
+  const updateMusharakahTag = async (formData: FormData) => {
+    'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user || !auth.farm || !isAdminRole(auth.role)) {
+      return redirect(`/animals/${id}?error=${encodeURIComponent('Unauthorized: Only Admin can update Musharakah Tag.')}`)
+    }
+
+    const nextTag = normalizeMusharakahTag(formData.get('musharakah_tag') as string)
+    const agreedValRaw = ((formData.get('agreed_valuation') as string) || '').trim()
+    const agreedValuation = agreedValRaw ? Math.max(0, parseFloat(agreedValRaw) || 0) : null
+    const valuationPending = formData.get('valuation_pending') === 'on'
+
+    const supabaseClient = await createClient()
+    const { error: tagErr } = await supabaseClient
+      .from('livestock_master')
+      .update({
+        musharakah_tag: nextTag,
+        agreed_valuation: agreedValuation,
+        valuation_pending: valuationPending,
+      })
+      .eq('id', id)
+      .eq('farm_id', auth.farm.id)
+
+    if (tagErr) {
+      return redirect(`/animals/${id}?error=${encodeURIComponent(tagErr.message)}`)
+    }
+
+    return redirect(`/animals/${id}?msg=${encodeURIComponent(`Musharakah Tag updated to ${nextTag}.`)}`)
+  }
+
   // Server Action: Update Status (Active / Sold / Deceased) - Admin Only
   const updateAnimalStatus = async (formData: FormData) => {
     'use server'
     const auth = await getUserFarmAndRole()
-    if (!auth.user || !auth.farm || auth.role !== 'admin') {
+    if (!auth.user || !auth.farm || !isAdminRole(auth.role)) {
       return redirect(`/animals/${id}?error=${encodeURIComponent('Unauthorized: Admin access required.')}`)
     }
 
@@ -159,6 +194,7 @@ export default async function AnimalDetailPage({
           amount: salePrice,
           transaction_date: statusDate,
           notes: statusNotes || `Sold (${animal.tag_id})`,
+          musharakah_tag: currentMusharakahTag,
         },
       ])
 
@@ -264,7 +300,7 @@ export default async function AnimalDetailPage({
   const addFinancialLog = async (formData: FormData) => {
     'use server'
     const auth = await getUserFarmAndRole()
-    if (!auth.user || !auth.farm || auth.role !== 'admin') {
+    if (!auth.user || !auth.farm || !isAdminRole(auth.role)) {
       return redirect(`/animals/${id}?error=${encodeURIComponent('Unauthorized: Admin access required.')}`)
     }
 
@@ -288,6 +324,7 @@ export default async function AnimalDetailPage({
         amount: parsedAmount,
         transaction_date: txnDate,
         notes: notes || null,
+        musharakah_tag: currentMusharakahTag,
       }])
       .select('id')
       .single()
@@ -320,7 +357,7 @@ export default async function AnimalDetailPage({
   const deleteFinancialLog = async (formData: FormData) => {
     'use server'
     const auth = await getUserFarmAndRole()
-    if (!auth.user || !auth.farm || auth.role !== 'admin') {
+    if (!auth.user || !auth.farm || !isAdminRole(auth.role)) {
       return redirect(`/animals/${id}?error=${encodeURIComponent('Unauthorized: Admin access required.')}`)
     }
 
@@ -481,7 +518,7 @@ export default async function AnimalDetailPage({
       timelineEvents.push({
         date: String(animal.acquisition_date).split('T')[0],
         title: 'Animal Onboarded',
-        subtitle: `${isSelfOwned ? 'Farm Stock' : `Palai (${animal.client_name})`}`,
+        subtitle: `${isSelfOwned ? 'Farm Stock' : `Palai (${animal.client_name})`} • ${currentMusharakahTag}`,
         badgeColor: 'bg-slate-800',
       })
     }
@@ -536,7 +573,7 @@ export default async function AnimalDetailPage({
               )}
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-bold text-slate-900 font-mono">{animal.tag_id}</h1>
                 <span
                   className={`px-2.5 py-0.5 text-xs font-medium rounded-full border ${
@@ -548,6 +585,15 @@ export default async function AnimalDetailPage({
                   }`}
                 >
                   {animal.status}
+                </span>
+                <span
+                  className={`px-2.5 py-0.5 text-xs font-semibold rounded-full border ${
+                    currentMusharakahTag === 'Musharakah'
+                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                      : 'bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {currentMusharakahTag}
                 </span>
               </div>
               <p className="text-sm text-slate-500">
@@ -580,6 +626,64 @@ export default async function AnimalDetailPage({
             </Link>
           </div>
         </div>
+
+        {/* Admin-Only Musharakah Tag Assignment Box */}
+        {isAdmin && (
+          <form
+            action={updateMusharakahTag}
+            className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 flex flex-col md:flex-row md:items-end justify-between gap-3"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-900 mb-1">
+                  Musharakah Tag (Admin Only)
+                </label>
+                <select
+                  name="musharakah_tag"
+                  defaultValue={currentMusharakahTag}
+                  className="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl text-xs font-semibold text-slate-900"
+                >
+                  <option value="Self">Self</option>
+                  <option value="Musharakah">Musharakah</option>
+                  <option value="Palai">Palai</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-900 mb-1">
+                  Agreed Valuation (PKR)
+                </label>
+                <input
+                  name="agreed_valuation"
+                  type="number"
+                  min="0"
+                  step="1"
+                  defaultValue={animal.agreed_valuation ?? ''}
+                  placeholder="Optional"
+                  className="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl text-xs font-mono text-slate-900"
+                />
+              </div>
+              <div className="flex items-center pt-5">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="valuation_pending"
+                    defaultChecked={Boolean(animal.valuation_pending)}
+                    className="accent-amber-600 h-4 w-4"
+                  />
+                  <span>Valuation Pending</span>
+                </label>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-semibold transition shrink-0"
+            >
+              Save Musharakah Tag
+            </button>
+          </form>
+        )}
 
         {/* Success Banner */}
         {statusMessage && (
@@ -627,10 +731,10 @@ export default async function AnimalDetailPage({
                   <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
                     Farm-Owned (Self)
                   </span>
-                  <h2 className="text-sm font-bold">Break-Even Sale Price & Future Projection</h2>
+                  <h2 className="text-sm font-bold">Break-Even Sale Price &amp; Future Projection</h2>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Daily cost accumulation ({activeDays} days active) + mandi selling cost & per-kg benchmark (VOID entries excluded)
+                  Daily cost accumulation ({activeDays} days active) + mandi selling cost &amp; per-kg benchmark (VOID entries excluded)
                 </p>
               </div>
               <div className="text-xs font-mono text-slate-300">
@@ -838,12 +942,12 @@ export default async function AnimalDetailPage({
             {/* Ownership & Financial Card (Admin Only) */}
             {isAdmin && (
               <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Financial & Ownership</h3>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Financial &amp; Ownership</h3>
 
                 <div>
                   <p className="text-xs text-slate-500">Ownership Structure</p>
                   <p className="text-sm font-semibold text-slate-900 mt-0.5">
-                    {isSelfOwned ? 'Self (Farm Owned)' : `Palai (${animal.client_name})`}
+                    {isSelfOwned ? 'Self (Farm Owned)' : `Palai (${animal.client_name})`} • Tag: {currentMusharakahTag}
                   </p>
                 </div>
 
@@ -898,7 +1002,7 @@ export default async function AnimalDetailPage({
               </div>
 
               <p className="text-xs text-slate-500">
-                Scan with mobile camera in shed to open live profile & logs instantly.
+                Scan with mobile camera in shed to open live profile &amp; logs instantly.
               </p>
 
               <a
@@ -1009,7 +1113,7 @@ export default async function AnimalDetailPage({
             {/* Weight History Table */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
-                <h3 className="font-semibold text-slate-800 text-sm">Weight History & Growth Logs</h3>
+                <h3 className="font-semibold text-slate-800 text-sm">Weight History &amp; Growth Logs</h3>
                 <span className="text-xs text-slate-400">{weightLogs?.length || 0} entries</span>
               </div>
               <div className="overflow-x-auto">
@@ -1117,8 +1221,8 @@ export default async function AnimalDetailPage({
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-100 bg-blue-950 text-white flex items-center justify-between">
                 <div>
-                  <h3 className="font-bold text-sm">Medical, Deworming & Vaccination Log</h3>
-                  <p className="text-[11px] text-blue-200">Track health protocols, medicine dosage & upcoming booster alerts</p>
+                  <h3 className="font-bold text-sm">Medical, Deworming &amp; Vaccination Log</h3>
+                  <p className="text-[11px] text-blue-200">Track health protocols, medicine dosage &amp; upcoming booster alerts</p>
                 </div>
                 <span className="text-xs bg-blue-900 px-2.5 py-1 rounded-lg text-blue-100 font-medium">
                   {medicalLogs?.length || 0} records
@@ -1213,7 +1317,7 @@ export default async function AnimalDetailPage({
                   <thead className="bg-slate-50">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Date Given</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Type & Medicine</th>
+                      <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Type &amp; Medicine</th>
                       <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Dosage</th>
                       <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase">Next Due</th>
                       <th className="px-6 py-3 text-right text-xs font-semibold text-slate-500 uppercase">Action</th>
@@ -1278,8 +1382,8 @@ export default async function AnimalDetailPage({
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="px-6 py-4 border-b border-slate-100 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div>
-                    <h3 className="font-bold text-sm">Automated Financial Ledger & P&L</h3>
-                    <p className="text-[11px] text-slate-400">Track per-animal expenses, Palai fees & real-time profitability (VOID excluded from totals)</p>
+                    <h3 className="font-bold text-sm">Automated Financial Ledger &amp; P&amp;L</h3>
+                    <p className="text-[11px] text-slate-400">Track per-animal expenses, Palai fees &amp; real-time profitability (VOID excluded from totals)</p>
                   </div>
                   <div className="flex items-center gap-3 text-xs font-mono">
                     <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-rose-300">
@@ -1289,7 +1393,7 @@ export default async function AnimalDetailPage({
                       Inflow: Rs. {loggedRevenue.toLocaleString()}
                     </span>
                     <span className={`px-2.5 py-1 rounded-lg font-bold ${netPnL >= 0 ? 'bg-emerald-500 text-slate-950' : 'bg-rose-500 text-white'}`}>
-                      Net P&L: {netPnL >= 0 ? `+Rs. ${netPnL.toLocaleString()}` : `-Rs. ${Math.abs(netPnL).toLocaleString()}`}
+                      Net P&amp;L: {netPnL >= 0 ? `+Rs. ${netPnL.toLocaleString()}` : `-Rs. ${Math.abs(netPnL).toLocaleString()}`}
                     </span>
                   </div>
                 </div>
@@ -1314,8 +1418,8 @@ export default async function AnimalDetailPage({
                         name="category"
                         className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-green-600"
                       >
-                        <option value="Feed & Ration">Feed & Ration</option>
-                        <option value="Medicine & Vaccine">Medicine & Vaccine</option>
+                        <option value="Feed & Ration">Feed &amp; Ration</option>
+                        <option value="Medicine & Vaccine">Medicine &amp; Vaccine</option>
                         <option value="Palai Monthly Fee">Palai Monthly Fee</option>
                         <option value="Sale / Qurbani">Sale / Qurbani</option>
                         <option value="Transport / Mandi">Transport / Mandi</option>
@@ -1430,7 +1534,7 @@ export default async function AnimalDetailPage({
                       ) : (
                         <tr>
                           <td colSpan={5} className="px-6 py-8 text-center text-slate-400 text-xs">
-                            No financial transactions logged yet. Purchase Cost Basis (Rs. {purchaseCost.toLocaleString()}) is already factored into Net P&L.
+                            No financial transactions logged yet. Purchase Cost Basis (Rs. {purchaseCost.toLocaleString()}) is already factored into Net P&amp;L.
                           </td>
                         </tr>
                       )}

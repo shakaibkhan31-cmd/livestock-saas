@@ -1,11 +1,13 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
-import { getUserFarmAndRole } from '@/utils/rbac'
+import { getDefaultLandingRoute, getUserFarmAndRole, isAdminRole, isPartnerRole } from '@/utils/rbac'
 
 export default async function Navbar() {
   const { user, role } = await getUserFarmAndRole()
-  const isAdmin = role === 'admin'
+  const isAdmin = isAdminRole(role)
+  const isPartner = isPartnerRole(role)
+  const brandHref = user ? getDefaultLandingRoute(role) : '/'
 
   const handleSignOut = async () => {
     'use server'
@@ -22,10 +24,22 @@ export default async function Navbar() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between h-16">
           <div className="flex items-center space-x-8">
-            <Link href="/animals" className="text-xl font-bold text-green-700">
+            <Link href={brandHref} className="text-xl font-bold text-green-700">
               🐑 BAA BAA Shed
             </Link>
-            {user && (
+
+            {user && isPartner && (
+              <div className="hidden md:flex space-x-4">
+                <Link
+                  href="/musharakah"
+                  className="px-3 py-2 rounded-md text-sm font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition"
+                >
+                  Musharakah Dashboard
+                </Link>
+              </div>
+            )}
+
+            {user && !isPartner && (
               <div className="hidden md:flex space-x-4">
                 <Link
                   href="/animals"
@@ -53,7 +67,13 @@ export default async function Navbar() {
                       href="/finances"
                       className="px-3 py-2 rounded-md text-sm font-medium text-gray-700 hover:text-green-600 hover:bg-gray-50 transition"
                     >
-                      Finances & Billing
+                      Finances &amp; Billing
+                    </Link>
+                    <Link
+                      href="/musharakah"
+                      className="px-3 py-2 rounded-md text-sm font-medium text-amber-900 hover:text-amber-700 hover:bg-amber-50 transition"
+                    >
+                      Musharakah
                     </Link>
                     <Link
                       href="/contacts"
@@ -79,6 +99,8 @@ export default async function Navbar() {
                 className={`px-2.5 py-1 text-[11px] font-bold uppercase rounded-full border ${
                   isAdmin
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : isPartner
+                    ? 'bg-amber-100 text-amber-900 border-amber-300'
                     : 'bg-amber-50 text-amber-700 border-amber-200'
                 }`}
               >
@@ -110,31 +132,48 @@ export default async function Navbar() {
                   ☰
                 </summary>
                 <div className="absolute right-0 top-full mt-2 w-56 bg-white border border-gray-200 rounded-xl shadow-lg p-2 z-50">
-                  <Link href="/animals" className={linkClass}>
-                    Livestock Master
-                  </Link>
-                  <Link href="/feed" className={linkClass}>
-                    Feed Logs
-                  </Link>
-                  {!isAdmin && (
+                  {isPartner ? (
                     <Link
-                      href="/tasks"
-                      className="block px-3 py-2 rounded-md text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition"
+                      href="/musharakah"
+                      className="block px-3 py-2 rounded-md text-sm font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 transition"
                     >
-                      My Tasks
+                      Musharakah Dashboard
                     </Link>
-                  )}
-                  {isAdmin && (
+                  ) : (
                     <>
-                      <Link href="/finances" className={linkClass}>
-                        Finances & Billing
+                      <Link href="/animals" className={linkClass}>
+                        Livestock Master
                       </Link>
-                      <Link href="/contacts" className={linkClass}>
-                        Contacts
+                      <Link href="/feed" className={linkClass}>
+                        Feed Logs
                       </Link>
-                      <Link href="/team" className={linkClass}>
-                        Team
-                      </Link>
+                      {!isAdmin && (
+                        <Link
+                          href="/tasks"
+                          className="block px-3 py-2 rounded-md text-sm font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition"
+                        >
+                          My Tasks
+                        </Link>
+                      )}
+                      {isAdmin && (
+                        <>
+                          <Link href="/finances" className={linkClass}>
+                            Finances &amp; Billing
+                          </Link>
+                          <Link
+                            href="/musharakah"
+                            className="block px-3 py-2 rounded-md text-sm font-medium text-amber-900 hover:bg-amber-50 transition"
+                          >
+                            Musharakah
+                          </Link>
+                          <Link href="/contacts" className={linkClass}>
+                            Contacts
+                          </Link>
+                          <Link href="/team" className={linkClass}>
+                            Team
+                          </Link>
+                        </>
+                      )}
                     </>
                   )}
                 </div>

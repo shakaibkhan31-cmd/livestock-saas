@@ -96,12 +96,13 @@ export default async function TeamManagementPage({
       .order('tag_id', { ascending: true }),
   ])
 
+  const currentUserFullName = (user as any)?.user_metadata?.full_name as string | undefined
   const members: TeamMemberRow[] = (rawMembers || []).map((m: any) => {
     const isCurrentUser = Boolean(m.user_id && m.user_id === user.id)
     const resolvedEmail =
       m.invited_email || (isCurrentUser && user.email) || 'Pending Email'
     const resolvedName =
-      (isCurrentUser && user.user_metadata?.full_name) ||
+      (isCurrentUser && currentUserFullName) ||
       (resolvedEmail.includes('@') ? resolvedEmail.split('@')[0] : 'Team Member')
 
     return {
@@ -125,7 +126,7 @@ export default async function TeamManagementPage({
       id: 'owner-' + user.id,
       user_id: user.id,
       invited_email: user.email || null,
-      name: user.user_metadata?.full_name || 'Farm Owner',
+      name: currentUserFullName || 'Farm Owner',
       email: user.email || '',
       role: 'admin',
       status: 'active',

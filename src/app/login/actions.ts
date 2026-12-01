@@ -2,6 +2,7 @@
 
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
+import { getDefaultLandingRoute, getUserFarmAndRole } from '@/utils/rbac'
 
 function getSiteUrl() {
   return (
@@ -28,7 +29,8 @@ export async function handleLogin(formData: FormData) {
     return redirect(`/login?message=${encodeURIComponent(msg)}`)
   }
 
-  return redirect('/')
+  const { role } = await getUserFarmAndRole()
+  return redirect(getDefaultLandingRoute(role))
 }
 
 export async function handleForgotPassword(formData: FormData) {

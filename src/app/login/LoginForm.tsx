@@ -123,14 +123,14 @@ export default function LoginForm({ message }: { message?: string }) {
         </form>
       )}
 
- <p className="mt-6 text-center text-sm text-gray-500">
-  Naya Farm banana hai?{' '}
-  <a href="/signup" className="text-green-600 hover:underline">
-    Sign Up karein
-  </a>
-  <br />
-  <span className="text-xs text-gray-400">Team me join karna hai? Farm owner se invite maangein.</span>
-</p>
+      <p className="mt-6 text-center text-sm text-gray-500">
+        Naya Farm banana hai?{' '}
+        <a href="/signup" className="text-green-600 hover:underline">
+          Sign Up karein
+        </a>
+        <br />
+        <span className="text-xs text-gray-400">Team me join karna hai? Farm owner se invite maangein.</span>
+      </p>
     </div>
   )
 }

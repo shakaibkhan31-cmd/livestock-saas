@@ -29,7 +29,7 @@ import {
   WALLET_FUND_SOURCE_TYPES,
 } from '@/utils/financesHelpers'
 
-export default async function WalletsTab({ farmId }: { farmId: string }) {
+export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: string; musharakahOnly?: boolean }) {
   const supabase = await createClient()
   const todayStr = getPakistanDateString()
 
@@ -58,7 +58,7 @@ export default async function WalletsTab({ farmId }: { farmId: string }) {
       .eq('farm_id', farmId),
     supabase
       .from('animal_financial_logs')
-      .select('entry_type, category, amount, transaction_date, notes')
+      .select('entry_type, category, amount, transaction_date, notes, musharakah_tag')
       .eq('farm_id', farmId),
     supabase
       .from('wallet_transactions')
@@ -76,6 +76,11 @@ export default async function WalletsTab({ farmId }: { farmId: string }) {
 
   const globalTxns = allGlobalTxnsForTotals || []
   const animalFinLogs = allAnimalFinLogsForTotals || []
+
+  const filteredGlobalTxns = musharakahOnly ? [] : globalTxns
+  const filteredAnimalLogs = musharakahOnly
+  ? animalFinLogs.filter((f: any) => f.musharakah_tag === 'Musharakah')
+  : animalFinLogs
 
   const walletByType: Partial<Record<WalletType, (typeof wallets)[number]>> = {}
   const walletById: Record<string, (typeof wallets)[number]> = {}
@@ -146,7 +151,7 @@ export default async function WalletsTab({ farmId }: { farmId: string }) {
     .reduce((s, r) => s + (Number(r.amount) || 0), 0)
 
   const activeLedgerItems = [
-    ...globalTxns
+    ...filteredGlobalTxns
       .filter((t: any) => !isVoidText(t.description))
       .map((t: any) => ({
         date: String(t.txn_date).split('T')[0],
@@ -156,7 +161,7 @@ export default async function WalletsTab({ farmId }: { farmId: string }) {
         isAutoBill: false,
         isFeedAllocation: false,
       })),
-    ...animalFinLogs
+    ...filteredAnimalLogs
       .filter((f: any) => !isVoidText(f.notes))
       .map((f: any) => {
         const noteStr = String(f.notes || '')

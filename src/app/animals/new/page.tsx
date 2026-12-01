@@ -1,7 +1,9 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
-import { getUserFarmAndRole } from '@/utils/rbac'
+import { getUserFarmAndRole, isAdminRole, isPartnerRole } from '@/utils/rbac'
+import { normalizeMusharakahTag, PURCHASE_APPROVAL_THRESHOLD_PKR } from '@/utils/musharakah'
+import { createMusharakahApprovalIfNeeded } from '@/utils/musharakah'
 
 export default async function NewAnimalPage({
   searchParams,
@@ -15,10 +17,14 @@ export default async function NewAnimalPage({
   if (!user) return redirect('/login')
   if (!farm) return redirect('/onboarding')
 
-  const isAdmin = role === 'admin'
+  // Capital Partner never sees /animals or Add Animal form
+  if (isPartnerRole(role)) {
+    return redirect('/musharakah')
+  }
+
+  const isAdmin = isAdminRole(role)
   const supabase = await createClient()
 
-  // Smart Tag Auto-Suggestion
   const { data: existingAnimals } = await supabase
     .from('livestock_master')
     .select('tag_id')
@@ -33,35 +39,50 @@ export default async function NewAnimalPage({
     suggestedTag = `G-${String(maxNum + 1).padStart(2, '0')}`
   }
 
-  // Server Action for Form & Photo Upload
   const registerAnimal = async (formData: FormData) => {
     'use server'
     const auth = await getUserFarmAndRole()
     if (!auth.user) return redirect('/login')
     if (!auth.farm) return redirect('/onboarding')
+    if (isPartnerRole(auth.role)) return redirect('/musharakah')
 
     const currentFarm = auth.farm
-    const userIsAdmin = auth.role === 'admin'
+    const userIsAdmin = isAdminRole(auth.role)
 
-    const tag_id = formData.get('tag_id') as string
-    const species = formData.get('species') as string
-    const breed_name = formData.get('breed_name') as string
-    const ownership = formData.get('ownership') as string
-    const client_name = formData.get('client_name') as string
-    const client_phone = formData.get('client_phone') as string
-    const sex = formData.get('sex') as string
-    const dob = formData.get('dob') as string
-    const acquisition_date = formData.get('acquisition_date') as string
-    const status = (formData.get('status') as string) || 'Active'
-    const cost_basis = userIsAdmin ? (formData.get('cost_basis') as string) : ''
-    const monthly_boarding_rate = userIsAdmin ? (formData.get('monthly_boarding_rate') as string) : ''
+    const tag_id = ((formData.get('tag_id') as string) || '').trim()
+    const species = ((formData.get('species') as string) || 'Goat').trim()
+    const breed_name = ((formData.get('breed_name') as string) || '').trim()
+    const ownership = ((formData.get('ownership') as string) || 'Self').trim()
+    const client_name = ((formData.get('client_name') as string) || '').trim()
+    const client_phone = ((formData.get('client_phone') as string) || '').trim()
+    const sex = ((formData.get('sex') as string) || 'Male').trim()
+    const dob = ((formData.get('dob') as string) || '').trim()
+    const acquisition_date = ((formData.get('acquisition_date') as string) || '').trim()
+    const status = ((formData.get('status') as string) || 'Active').trim()
+    const cost_basis = userIsAdmin ? ((formData.get('cost_basis') as string) || '') : ''
+    const monthly_boarding_rate = userIsAdmin
+      ? ((formData.get('monthly_boarding_rate') as string) || '')
+      : ''
     const photoFile = formData.get('photo') as File | null
+
+    // Frontend & Server guard: Staff can NEVER set musharakah_tag; always defaults to 'Self'
+    const musharakah_tag = userIsAdmin
+      ? normalizeMusharakahTag(formData.get('musharakah_tag') as string)
+      : 'Self'
+
+    const agreedValuationRaw = userIsAdmin
+      ? ((formData.get('agreed_valuation') as string) || '').trim()
+      : ''
+    const valuationPending = userIsAdmin && formData.get('valuation_pending') === 'on'
+    const isMusharakahContribution =
+      userIsAdmin &&
+      musharakah_tag === 'Musharakah' &&
+      formData.get('is_musharakah_contribution') === 'on'
 
     const supabaseClient = await createClient()
 
     let photo_url: string | null = null
 
-    // Upload Photo to Supabase Storage if selected
     if (photoFile && photoFile.size > 0) {
       const fileExt = photoFile.name.split('.').pop() || 'jpg'
       const fileName = `${currentFarm.id}/${tag_id}-${Date.now()}.${fileExt}`
@@ -74,8 +95,9 @@ export default async function NewAnimalPage({
         })
 
       if (uploadError) {
-        console.error('Photo Upload Error:', uploadError.message)
-        return redirect(`/animals/new?error=${encodeURIComponent('Photo upload failed: ' + uploadError.message)}`)
+        return redirect(
+          `/animals/new?error=${encodeURIComponent('Photo upload failed: ' + uploadError.message)}`
+        )
       }
 
       const { data: publicUrlData } = supabaseClient.storage
@@ -84,17 +106,26 @@ export default async function NewAnimalPage({
 
       photo_url = publicUrlData.publicUrl
     }
+if (musharakah_tag === 'Musharakah' && ownership === 'Client') return redirect(`/animals/new?error=${encodeURIComponent('Musharakah animal cannot be Client/Palai owned. Ownership Self rakho.')}`)
+if (!tag_id) return redirect(`/animals/new?error=${encodeURIComponent('Tag ID zaroori hai.')}`)
+    const numericCostBasis = userIsAdmin && cost_basis ? parseFloat(cost_basis) || 0 : 0
+    const numericAgreedVal =
+      userIsAdmin && agreedValuationRaw ? parseFloat(agreedValuationRaw) || 0 : null
 
     const insertData: Record<string, any> = {
       farm_id: currentFarm.id,
       tag_id,
       species,
       ownership,
-      client_name: ownership === 'Client' ? (client_name || 'Client') : null,
-      client_phone: ownership === 'Client' ? (client_phone || null) : null,
+      client_name: ownership === 'Client' ? client_name || 'Client' : null,
+      client_phone: ownership === 'Client' ? client_phone || null : null,
       sex,
       status,
-      cost_basis: userIsAdmin && cost_basis ? parseFloat(cost_basis) : 0,
+      musharakah_tag,
+      agreed_valuation: numericAgreedVal,
+      valuation_pending: valuationPending,
+      is_musharakah_contribution: isMusharakahContribution,
+      cost_basis: numericCostBasis,
       monthly_boarding_rate:
         userIsAdmin && ownership === 'Client' && monthly_boarding_rate
           ? parseFloat(monthly_boarding_rate)
@@ -106,12 +137,47 @@ export default async function NewAnimalPage({
     if (dob) insertData.dob = dob
     if (acquisition_date) insertData.acquisition_date = acquisition_date
 
-    const { error } = await supabaseClient.from('livestock_master').insert([insertData])
+    const { data: insertedAnimal, error } = await supabaseClient
+      .from('livestock_master')
+      .insert([insertData])
+      .select('id')
+      .single()
 
     if (error) {
-      console.error('Supabase Insert Error:', error.message)
       return redirect(`/animals/new?error=${encodeURIComponent(error.message)}`)
     }
+
+    // If Admin adds a Musharakah purchase > 65,000 PKR, create approval record for Partner
+    if (
+      userIsAdmin &&
+      musharakah_tag === 'Musharakah' &&
+      !isMusharakahContribution &&
+      numericCostBasis > PURCHASE_APPROVAL_THRESHOLD_PKR
+    ) {
+      const { data: pool } = await supabaseClient
+        .from('musharakah_pools')
+        .select('id')
+        .eq('farm_id', currentFarm.id)
+        .eq('status', 'active')
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle()
+
+      if (!pool?.id) return redirect(`/animals/new?error=${encodeURIComponent('No active Musharakah Pool found. Pehle Pool banao, phir Animal add karo.')}`)
+
+const { error: approvalError } = await createMusharakahApprovalIfNeeded({
+  supabase: supabaseClient,
+  farmId: currentFarm.id,
+  poolId: pool.id,
+  approvalType: 'purchase_over_threshold',
+  amount: numericCostBasis,
+  reason: `Musharakah animal purchase ${tag_id} (${species}) exceeds Rs. ${PURCHASE_APPROVAL_THRESHOLD_PKR.toLocaleString()} threshold`,
+  relatedAnimalId: insertedAnimal?.id || null,
+  payload: { tag_id, species, cost_basis: numericCostBasis },
+  requestedBy: auth.user.id,
+})
+if (approvalError) return redirect(`/animals/new?error=${encodeURIComponent('Animal add ho gaya lekin Approval nahi bana: ' + approvalError.message)}`)
+      }
 
     return redirect('/animals')
   }
@@ -119,13 +185,12 @@ export default async function NewAnimalPage({
   return (
     <div className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-2xl mx-auto">
-        {/* Header Navigation */}
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Register New Animal</h1>
             <p className="text-sm text-slate-500 mt-0.5">
               {isAdmin
-                ? 'Add visual profile, multi-species classification & ownership terms.'
+                ? 'Add visual profile, multi-species classification, Musharakah tag & ownership terms.'
                 : 'Add visual profile, tag ID & species classification.'}
             </p>
           </div>
@@ -137,22 +202,23 @@ export default async function NewAnimalPage({
           </Link>
         </div>
 
-        {/* Main Card */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
           {errorMessage && (
             <div className="p-4 bg-red-50 border-b border-red-200 text-red-700 text-sm flex items-center gap-2">
               <span className="font-semibold">Error:</span> {decodeURIComponent(errorMessage)}
             </div>
           )}
+
           <style>{`
             #palai-section { display: none; }
             form:has(input[name="ownership"][value="Client"]:checked) #palai-section { display: block; }
           `}</style>
-          <form action={registerAnimal} className="p-6 sm:p-8 space-y-6">
 
-            {/* Section 1: Visual Identification (Photo Upload) */}
+          <form action={registerAnimal} className="p-6 sm:p-8 space-y-6">
             <div>
-              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">1. Visual Identification</h2>
+              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">
+                1. Visual Identification
+              </h2>
               <div className="flex items-center gap-5 p-4 bg-slate-50 border border-dashed border-slate-300 rounded-xl">
                 <div className="h-20 w-20 rounded-xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
                   <img id="photo-preview" src="" alt="Preview" className="h-full w-full object-cover hidden" />
@@ -167,16 +233,17 @@ export default async function NewAnimalPage({
                     id="photo-input"
                     className="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-green-50 file:text-green-700 hover:file:bg-green-100 transition cursor-pointer"
                   />
-                  <p className="text-xs text-slate-400 mt-1">JPG, PNG or WEBP. Helps identify animals quickly in master view.</p>
+                  <p className="text-xs text-slate-400 mt-1">JPG, PNG or WEBP.</p>
                 </div>
               </div>
             </div>
 
             <hr className="border-slate-100" />
 
-            {/* Section 2: Identification & Classification */}
             <div>
-              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">2. Identification & Classification</h2>
+              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">
+                2. Identification & Classification
+              </h2>
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1.5">
@@ -196,7 +263,10 @@ export default async function NewAnimalPage({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Species</label>
-                    <select name="species" className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition">
+                    <select
+                      name="species"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
+                    >
                       <option value="Goat">Goat</option>
                       <option value="Sheep">Sheep</option>
                       <option value="Cattle">Cattle</option>
@@ -222,19 +292,77 @@ export default async function NewAnimalPage({
 
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Sex</label>
-                    <select name="sex" className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition">
+                    <select
+                      name="sex"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
+                    >
                       <option value="Male">Male</option>
                       <option value="Female">Female</option>
                       <option value="Castrated">Castrated (Khassi)</option>
                     </select>
                   </div>
                 </div>
+
+                {/* Musharakah Tag Dropdown — ADMIN ONLY (Staff never sees this dropdown) */}
+                {isAdmin && (
+                  <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                          Musharakah Tag (Admin Only)
+                        </label>
+                        <select
+                          name="musharakah_tag"
+                          defaultValue="Self"
+                          className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-600 transition"
+                        >
+                          <option value="Self">Self</option>
+                          <option value="Musharakah">Musharakah</option>
+                          <option value="Palai">Palai</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                          Agreed Valuation (PKR)
+                        </label>
+                        <input
+                          name="agreed_valuation"
+                          type="number"
+                          step="1"
+                          min="0"
+                          placeholder="Optional agreed value"
+                          className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-amber-600 transition"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-6 pt-1 text-xs text-slate-700">
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          name="is_musharakah_contribution"
+                          className="accent-amber-600 h-4 w-4"
+                        />
+                        <span>Non-cash Musharakah animal contribution</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          name="valuation_pending"
+                          className="accent-amber-600 h-4 w-4"
+                        />
+                        <span>Valuation Pending</span>
+                      </label>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
             <hr className="border-slate-100" />
 
-            {/* Section 3: Ownership (Financial Terms Admin Only) */}
             <div>
               <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">
                 {isAdmin ? '3. Ownership & Financial Terms' : '3. Ownership'}
@@ -254,11 +382,12 @@ export default async function NewAnimalPage({
                   </div>
                 </div>
 
-                {/* Client Name & Phone - Visible ONLY when Palai is selected */}
                 <div id="palai-section" className="pt-2 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-slate-700 mb-1.5">Client Name <span className="text-red-500">*</span></label>
+                      <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                        Client Name <span className="text-red-500">*</span>
+                      </label>
                       <input
                         name="client_name"
                         type="text"
@@ -309,13 +438,16 @@ export default async function NewAnimalPage({
 
             <hr className="border-slate-100" />
 
-            {/* Section 4: Timeline & Status */}
             <div>
-              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">4. Timeline & Status</h2>
+              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-4">
+                4. Timeline & Status
+              </h2>
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">Onboarding Date <span className="text-red-500">*</span></label>
+                    <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                      Onboarding Date <span className="text-red-500">*</span>
+                    </label>
                     <input
                       name="acquisition_date"
                       type="date"
@@ -326,7 +458,10 @@ export default async function NewAnimalPage({
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1.5">Initial Status</label>
-                    <select name="status" className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition">
+                    <select
+                      name="status"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-600 transition"
+                    >
                       <option value="Active">Active</option>
                       <option value="Sold">Sold</option>
                       <option value="Deceased">Deceased</option>
@@ -346,7 +481,6 @@ export default async function NewAnimalPage({
               </div>
             </div>
 
-            {/* Action Buttons */}
             <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
               <Link
                 href="/animals"
@@ -361,35 +495,37 @@ export default async function NewAnimalPage({
                 Save Animal Record
               </button>
             </div>
-
           </form>
         </div>
       </div>
 
-      {/* Client Script for Palai Toggle + Live Photo Preview */}
-      <script dangerouslySetInnerHTML={{ __html: `
-        document.addEventListener('change', function(e) {
-          if (e.target.name === 'ownership') {
-            const palaiSection = document.getElementById('palai-section');
-            if (palaiSection) {
-              palaiSection.style.display = e.target.value === 'Client' ? 'block' : 'none';
-            }
-          }
-          if (e.target.id === 'photo-input' && e.target.files && e.target.files[0]) {
-            const reader = new FileReader();
-            reader.onload = function(ev) {
-              const img = document.getElementById('photo-preview');
-              const placeholder = document.getElementById('photo-placeholder');
-              if (img && placeholder) {
-                img.src = ev.target.result;
-                img.classList.remove('hidden');
-                placeholder.classList.add('hidden');
+      <script
+        dangerouslySetInnerHTML={{
+          __html: `
+            document.addEventListener('change', function(e) {
+              if (e.target.name === 'ownership') {
+                const palaiSection = document.getElementById('palai-section');
+                if (palaiSection) {
+                  palaiSection.style.display = e.target.value === 'Client' ? 'block' : 'none';
+                }
               }
-            };
-            reader.readAsDataURL(e.target.files[0]);
-          }
-        });
-      ` }} />
+              if (e.target.id === 'photo-input' && e.target.files && e.target.files[0]) {
+                const reader = new FileReader();
+                reader.onload = function(ev) {
+                  const img = document.getElementById('photo-preview');
+                  const placeholder = document.getElementById('photo-placeholder');
+                  if (img && placeholder) {
+                    img.src = ev.target.result;
+                    img.classList.remove('hidden');
+                    placeholder.classList.add('hidden');
+                  }
+                };
+                reader.readAsDataURL(e.target.files[0]);
+              }
+            });
+          `,
+        }}
+      />
     </div>
   )
 }

@@ -2,7 +2,8 @@ import { connection } from 'next/server'
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
-import { getUserFarmAndRole } from '@/utils/rbac'
+import { getUserFarmAndRole, isAdminRole, isPartnerRole } from '@/utils/rbac'
+import { normalizeMusharakahTag } from '@/utils/musharakah'
 import {
   calculateAdgKgPerDay,
   calculateAnimalBreakEven,
@@ -49,18 +50,25 @@ export default async function AnimalsMasterPage({
   searchParams: Promise<{
     msg?: string
     error?: string
+    musharakah?: string
   }>
 }) {
   await connection()
   const params = await searchParams
   const statusMsg = params.msg
   const errorMsg = params.error
+  const musharakahFilterActive = params.musharakah === '1'
 
   const { user, farm, role } = await getUserFarmAndRole()
   if (!user) return redirect('/login')
   if (!farm) return redirect('/onboarding')
 
-  const isAdmin = role === 'admin'
+  // Partner never sees /animals; redirect strictly to /musharakah
+  if (isPartnerRole(role)) {
+    return redirect('/musharakah')
+  }
+
+  const isAdmin = isAdminRole(role)
   const supabase = await createClient()
 
   const [
@@ -115,12 +123,14 @@ export default async function AnimalsMasterPage({
   }
 
   const enrichedAnimals: AnimalItem[] = (animals || []).map(a => {
+    const normalizedTag = normalizeMusharakahTag(a.musharakah_tag)
     const aWeights = weightLogsByAnimal[a.id] || []
     const latestWeight = aWeights.length > 0 ? Number(aWeights[0].weight_kg) : null
 
     if (a.ownership !== 'Self') {
       return {
         ...a,
+        musharakah_tag: normalizedTag,
         cost_basis: isAdmin ? Number(a.cost_basis || 0) : 0,
         breakEven: null,
       }
@@ -129,14 +139,16 @@ export default async function AnimalsMasterPage({
     if (!isAdmin) {
       return {
         ...a,
+        musharakah_tag: normalizedTag,
         cost_basis: 0,
-        breakEven: latestWeight !== null
-          ? {
-              breakEvenToday: 0,
-              perKgToday: null,
-              latestWeight,
-            }
-          : null,
+        breakEven:
+          latestWeight !== null
+            ? {
+                breakEvenToday: 0,
+                perKgToday: null,
+                latestWeight,
+              }
+            : null,
       }
     }
 
@@ -156,6 +168,7 @@ export default async function AnimalsMasterPage({
 
     return {
       ...a,
+      musharakah_tag: normalizedTag,
       cost_basis: purchaseCost,
       breakEven: {
         breakEvenToday: res.breakEvenToday,
@@ -215,6 +228,7 @@ export default async function AnimalsMasterPage({
     const auth = await getUserFarmAndRole()
     if (!auth.user) return redirect('/login')
     if (!auth.farm) return redirect('/onboarding')
+    if (isPartnerRole(auth.role)) return redirect('/musharakah')
 
     const animalId = formData.get('animalId') as string
     const supabaseClient = await createClient()
@@ -234,6 +248,7 @@ export default async function AnimalsMasterPage({
     const auth = await getUserFarmAndRole()
     if (!auth.user) return redirect('/login')
     if (!auth.farm) return redirect('/onboarding')
+    if (isPartnerRole(auth.role)) return redirect('/musharakah')
 
     const rawIds = (formData.get('selectedIds') as string) || '[]'
     const bulkAction = (formData.get('bulkAction') as string) || ''
@@ -278,8 +293,9 @@ export default async function AnimalsMasterPage({
     const auth = await getUserFarmAndRole()
     if (!auth.user) return redirect('/login')
     if (!auth.farm) return redirect('/onboarding')
+    if (isPartnerRole(auth.role)) return redirect('/musharakah')
 
-    const userIsAdmin = auth.role === 'admin'
+    const userIsAdmin = isAdminRole(auth.role)
     const rawRows = (formData.get('csvRows') as string) || '[]'
     let rows: Array<Record<string, string>> = []
     try {
@@ -299,6 +315,7 @@ export default async function AnimalsMasterPage({
       breed_name: r.breed_name || null,
       sex: r.sex || 'Male',
       ownership: r.ownership === 'Client' ? 'Client' : 'Self',
+      musharakah_tag: userIsAdmin ? normalizeMusharakahTag(r.musharakah_tag) : 'Self',
       client_name: r.client_name || null,
       cost_basis: userIsAdmin ? (parseFloat(r.cost_basis || '0') || 0) : 0,
       monthly_boarding_rate: userIsAdmin ? (parseFloat(r.monthly_boarding_rate || '0') || 0) : 0,
@@ -319,6 +336,7 @@ export default async function AnimalsMasterPage({
     const auth = await getUserFarmAndRole()
     if (!auth.user) return redirect('/login')
     if (!auth.farm) return redirect('/onboarding')
+    if (isPartnerRole(auth.role)) return redirect('/musharakah')
 
     const rawEntries = (formData.get('weightEntries') as string) || '[]'
     const recorded_date = normalizeDateToISO((formData.get('recorded_date') as string) || '')
@@ -357,7 +375,7 @@ export default async function AnimalsMasterPage({
     const auth = await getUserFarmAndRole()
     if (!auth.user) return redirect('/login')
     if (!auth.farm) return redirect('/onboarding')
-    if (auth.role !== 'admin') {
+    if (!isAdminRole(auth.role)) {
       return redirect(`/animals?error=${encodeURIComponent('Unauthorized: Admin access required.')}`)
     }
 
@@ -374,7 +392,7 @@ export default async function AnimalsMasterPage({
 
     const { data: animalRow } = await supabaseClient
       .from('livestock_master')
-      .select('id, tag_id, cost_basis')
+      .select('id, tag_id, cost_basis, musharakah_tag')
       .eq('id', animalId)
       .eq('farm_id', auth.farm.id)
       .single()
@@ -409,6 +427,7 @@ export default async function AnimalsMasterPage({
         amount: salePrice,
         transaction_date: saleDate,
         notes: notes ? `${notes} (${pnlTag})` : pnlTag,
+        musharakah_tag: normalizeMusharakahTag(animalRow.musharakah_tag),
       },
     ])
 
@@ -436,12 +455,18 @@ export default async function AnimalsMasterPage({
   const totalCount = enrichedAnimals.length
   const selfAnimals = enrichedAnimals.filter(a => a.ownership === 'Self')
   const palaiAnimals = enrichedAnimals.filter(a => a.ownership !== 'Self')
+  const musharakahAnimals = enrichedAnimals.filter(
+    a => normalizeMusharakahTag((a as any).musharakah_tag) === 'Musharakah'
+  )
   const selfCount = selfAnimals.length
   const palaiCount = palaiAnimals.length
+  const musharakahCount = musharakahAnimals.length
   const activeCount = enrichedAnimals.filter(a => a.status === 'Active').length
   const totalSelfCostBasis = isAdmin
     ? selfAnimals.reduce((sum, a) => sum + (Number(a.cost_basis) || 0), 0)
     : 0
+
+  const viewAnimals = musharakahFilterActive ? musharakahAnimals : enrichedAnimals
 
   return (
     <div className="min-h-screen bg-slate-50 py-10 px-4 sm:px-6 lg:px-8">
@@ -456,7 +481,7 @@ export default async function AnimalsMasterPage({
             </div>
             <h1 className="text-3xl font-bold text-slate-900 tracking-tight mt-1">Livestock Master</h1>
             <p className="text-sm text-slate-500">
-              Total: <strong>{totalCount}</strong> • Farm-Owned (Self): <strong>{selfCount}</strong> • Palai: <strong>{palaiCount}</strong>
+              Total: <strong>{totalCount}</strong> • Farm-Owned (Self): <strong>{selfCount}</strong> • Palai: <strong>{palaiCount}</strong> • Musharakah: <strong>{musharakahCount}</strong>
             </p>
           </div>
 
@@ -480,11 +505,18 @@ export default async function AnimalsMasterPage({
 
         {/* KPI Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-slate-900">
+          <Link
+            href="/animals"
+            className={`bg-white p-5 rounded-2xl border shadow-sm border-l-4 transition ${
+              !musharakahFilterActive
+                ? 'border-slate-900 ring-1 ring-slate-900/10'
+                : 'border-slate-200 hover:border-slate-300'
+            }`}
+          >
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Total Livestock</p>
             <p className="text-2xl font-bold text-slate-900 font-mono mt-1">{totalCount}</p>
             <p className="text-[11px] text-slate-400 mt-0.5">{activeCount} Active in shed</p>
-          </div>
+          </Link>
 
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-blue-600">
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Farm-Owned (Self)</p>
@@ -500,16 +532,43 @@ export default async function AnimalsMasterPage({
             <p className="text-[11px] text-slate-400 mt-0.5">Client boarding animals</p>
           </div>
 
-          {isAdmin && (
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-emerald-600">
+          {/* Musharakah: X Filter Card (Count + Filter only) */}
+          <Link
+            href={musharakahFilterActive ? '/animals' : '/animals?musharakah=1'}
+            className={`p-5 rounded-2xl border shadow-sm border-l-4 border-amber-500 transition ${
+              musharakahFilterActive
+                ? 'bg-amber-50/90 border-amber-500 ring-2 ring-amber-400'
+                : 'bg-white border-amber-200 hover:border-amber-400'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-amber-900 uppercase tracking-wider">
+                Musharakah: {musharakahCount}
+              </p>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                {musharakahFilterActive ? 'Active Filter' : 'Filter'}
+              </span>
+            </div>
+            <p className="text-2xl font-bold text-amber-800 font-mono mt-1">{musharakahCount}</p>
+            <p className="text-[11px] text-amber-700/80 mt-0.5">
+              {musharakahFilterActive
+                ? 'Showing Musharakah animals (click to show all)'
+                : 'Click to filter Musharakah animals'}
+            </p>
+          </Link>
+        </div>
+
+        {isAdmin && (
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+            <div>
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Self Cost Basis</p>
-              <p className="text-2xl font-bold text-emerald-700 font-mono mt-1">
+              <p className="text-lg font-bold text-emerald-700 font-mono">
                 Rs. {totalSelfCostBasis.toLocaleString()}
               </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">Initial purchase outlay (Self)</p>
             </div>
-          )}
-        </div>
+            <span className="text-[11px] text-slate-400">Initial purchase outlay (Self)</span>
+          </div>
+        )}
 
         {/* Medical & Deworming Due Reminders */}
         {dueMedicalReminders.length > 0 && (
@@ -572,7 +631,7 @@ export default async function AnimalsMasterPage({
 
         {/* Client View */}
         <AnimalsClientView
-          animals={enrichedAnimals}
+          animals={viewAnimals}
           role={role ?? 'staff'}
           deleteAction={deleteAction}
           bulkUpdateAction={bulkUpdateAction}

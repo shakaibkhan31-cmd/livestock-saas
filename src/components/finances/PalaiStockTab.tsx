@@ -31,9 +31,11 @@ import {
 export default async function PalaiStockTab({
   farmId,
   farmName,
+  musharakahOnly,
 }: {
   farmId: string
   farmName: string
+  musharakahOnly?: boolean
 }) {
   const supabase = await createClient()
   const todayStr = getPakistanDateString()
@@ -58,7 +60,7 @@ export default async function PalaiStockTab({
       .eq('farm_id', farmId),
     supabase
       .from('animal_financial_logs')
-      .select('id, animal_id, entry_type, category, amount, transaction_date, notes')
+      .select('id, animal_id, entry_type, category, amount, transaction_date, notes, musharakah_tag')
       .eq('farm_id', farmId),
     supabase.from('contacts').select('id, name, phone').eq('farm_id', farmId),
   ])
@@ -68,6 +70,11 @@ export default async function PalaiStockTab({
   const palaiAnimals = activeFarmLivestock.filter((a: any) => !isSelfOwnership(a.ownership))
 
   const animalFinLogs = allAnimalFinLogsForTotals || []
+
+  const filteredGlobalForCash = musharakahOnly ? [] : (allGlobalTxnsForTotals || [])
+  const filteredAnimalForCash = musharakahOnly
+  ? animalFinLogs.filter((f: any) => f.musharakah_tag === 'Musharakah')
+  : animalFinLogs
 
   const contactPhoneByName: Record<string, string> = {}
   ;(contactsList || []).forEach(c => {
@@ -160,7 +167,7 @@ export default async function PalaiStockTab({
 
   // Cash items for 30-day Short-Cycle Cash Engine Summary
   const cashItemsForAnalytics = [
-    ...(allGlobalTxnsForTotals || [])
+    ...(filteredGlobalForCash || [])
       .filter((t: any) => !isVoidText(t.description) && !isOverheadShareCategory(t.category))
       .map((t: any) => ({
         date: String(t.txn_date).split('T')[0],
@@ -168,7 +175,7 @@ export default async function PalaiStockTab({
         category: t.category || 'General',
         amount: Number(t.amount) || 0,
       })),
-    ...animalFinLogs
+    ...filteredAnimalForCash
       .filter((f: any) => {
         const noteStr = String(f.notes || '')
         return (

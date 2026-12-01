@@ -1,5 +1,6 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
+import { getDefaultLandingRoute, getUserFarmAndRole } from '@/utils/rbac'
 import LoginForm from './LoginForm'
 
 export default async function LoginPage({
@@ -10,9 +11,10 @@ export default async function LoginPage({
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
-  // Pehle se login hai to seedha dashboard
+  // Pehle se login hai to role ke mutabiq landing route par bhejein
   if (user) {
-    redirect('/')
+    const { role } = await getUserFarmAndRole()
+    redirect(getDefaultLandingRoute(role))
   }
 
   const params = await searchParams

@@ -1,7 +1,9 @@
 import { Suspense } from 'react'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
-import { getUserFarmAndRole } from '@/utils/rbac'
+import { createClient } from '@/utils/supabase/server'
+import { getUserFarmAndRole, isAdminRole, isPartnerRole } from '@/utils/rbac'
+import { normalizeMusharakahTag } from '@/utils/musharakah'
 import OverviewTab from '@/components/finances/OverviewTab'
 import LedgerTab from '@/components/finances/LedgerTab'
 import WalletsTab from '@/components/finances/WalletsTab'
@@ -50,23 +52,45 @@ export default async function FinancesPage({
     filter?: string
     q?: string
     page?: string
+    musharakah?: string
   }>
 }) {
   const params = await searchParams
   const activeTab = resolveFinancesTab(params.tab)
   const statusMsg = params.msg
   const errorMsg = params.error
+  const musharakahFilterActive = params.musharakah === '1'
 
-  // RBAC Check: Only Admin can access Finances & P&L
+  // RBAC Check:
+  // - Partner never accesses /finances -> redirect to /musharakah
+  // - Staff / non-admin never accesses /finances -> redirect to /animals
   const { user, farm, role } = await getUserFarmAndRole()
   if (!user) return redirect('/login')
   if (!farm) return redirect('/onboarding')
-  if (role !== 'admin') {
+  if (isPartnerRole(role)) {
+    return redirect('/musharakah')
+  }
+  if (!isAdminRole(role)) {
     return redirect(
       '/animals?error=' +
         encodeURIComponent('Access Denied: Financial ledger is restricted to Admin only.')
     )
   }
+
+  const supabase = await createClient()
+  const { data: musharakahLogs } = await supabase
+    .from('animal_financial_logs')
+    .select('id, musharakah_tag')
+    .eq('farm_id', farm.id)
+    .eq('musharakah_tag', 'Musharakah')
+
+  const musharakahCount = (musharakahLogs || []).filter(
+    (l: any) => normalizeMusharakahTag(l.musharakah_tag) === 'Musharakah'
+  ).length
+
+  const musharakahToggleHref = musharakahFilterActive
+    ? `/finances?tab=${activeTab}`
+    : `/finances?tab=${activeTab}&musharakah=1`
 
   return (
     <div className="min-h-screen bg-slate-50 py-8 sm:py-10 px-4 sm:px-6 lg:px-8">
@@ -90,6 +114,22 @@ export default async function FinancesPage({
 
           <div className="flex flex-wrap items-center gap-2">
             <Link
+              href={musharakahToggleHref}
+              className={`px-4 py-2.5 font-semibold rounded-xl border shadow-sm transition text-sm ${
+                musharakahFilterActive
+                  ? 'bg-amber-500 text-white border-amber-600'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300'
+              }`}
+            >
+              Musharakah: {musharakahCount}
+            </Link>
+            <Link
+              href="/musharakah"
+              className="px-4 py-2.5 bg-amber-100 hover:bg-amber-200 text-amber-950 font-medium rounded-xl border border-amber-300 shadow-sm transition text-sm"
+            >
+              Musharakah Pool
+            </Link>
+            <Link
               href="/contacts"
               className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl shadow-sm transition text-sm"
             >
@@ -104,6 +144,32 @@ export default async function FinancesPage({
           </div>
         </div>
 
+        {/* Musharakah: X Filter Banner / Card */}
+        <div
+          className={`p-4 rounded-2xl border shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+            musharakahFilterActive
+              ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-400/40'
+              : 'bg-white border-amber-200'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <span className="px-3 py-1 rounded-xl bg-amber-100 text-amber-950 font-mono font-bold text-xs border border-amber-300">
+              Musharakah: {musharakahCount}
+            </span>
+            <p className="text-xs sm:text-sm text-slate-700">
+              {musharakahFilterActive
+                ? 'Musharakah filter active for Musharakah-tagged financial entries.'
+                : 'Filter view for Musharakah-tagged financial entries.'}
+            </p>
+          </div>
+          <Link
+            href={musharakahToggleHref}
+            className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition self-start sm:self-auto"
+          >
+            {musharakahFilterActive ? 'Clear Musharakah Filter' : `Filter Musharakah (${musharakahCount})`}
+          </Link>
+        </div>
+
         {/* Feedback Banners */}
         {statusMsg && (
           <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-sm flex items-center justify-between gap-3">
@@ -111,7 +177,7 @@ export default async function FinancesPage({
               <strong>Success:</strong> {decodeURIComponent(statusMsg)}
             </span>
             <Link
-              href={`/finances?tab=${activeTab}`}
+              href={`/finances?tab=${activeTab}${musharakahFilterActive ? '&musharakah=1' : ''}`}
               className="text-emerald-600 font-bold hover:text-emerald-900 shrink-0"
             >
               ×
@@ -124,7 +190,7 @@ export default async function FinancesPage({
               <strong>Error:</strong> {decodeURIComponent(errorMsg)}
             </span>
             <Link
-              href={`/finances?tab=${activeTab}`}
+              href={`/finances?tab=${activeTab}${musharakahFilterActive ? '&musharakah=1' : ''}`}
               className="text-red-500 font-bold hover:text-red-800 shrink-0"
             >
               ×
@@ -139,10 +205,11 @@ export default async function FinancesPage({
         >
           {FINANCES_TABS.map(tab => {
             const isActive = activeTab === tab.key
+            const href = `/finances?tab=${tab.key}${musharakahFilterActive ? '&musharakah=1' : ''}`
             return (
               <Link
                 key={tab.key}
-                href={`/finances?tab=${tab.key}`}
+                href={href}
                 className={`px-4 py-2.5 rounded-t-xl text-xs sm:text-sm font-semibold whitespace-nowrap border-b-2 transition ${
                   isActive
                     ? 'bg-white text-slate-900 border-emerald-600 shadow-2xs'
@@ -157,20 +224,20 @@ export default async function FinancesPage({
         </nav>
 
         {/* Active Tab View Streamed Independently via Suspense */}
-        <Suspense key={activeTab} fallback={<TabContentSkeleton />}>
-          {activeTab === 'overview' && <OverviewTab farmId={farm.id} />}
+        <Suspense key={`${activeTab}-${musharakahFilterActive ? 'm' : 'all'}`} fallback={<TabContentSkeleton />}>
+          {activeTab === 'overview' && <OverviewTab farmId={farm.id} musharakahOnly={musharakahFilterActive} />}
           {activeTab === 'ledger' && (
             <LedgerTab
               farmId={farm.id}
               farmName={farm.farm_name || 'farm'}
-              filterParam={params.filter}
+              filterParam={musharakahFilterActive ? 'Musharakah' : params.filter}
               qParam={params.q}
               pageParam={params.page}
             />
           )}
-          {activeTab === 'wallets' && <WalletsTab farmId={farm.id} />}
+          {activeTab === 'wallets' && <WalletsTab farmId={farm.id} musharakahOnly={musharakahFilterActive} />}
           {activeTab === 'palai' && (
-            <PalaiStockTab farmId={farm.id} farmName={farm.farm_name || 'BAA BAA Shed'} />
+  <PalaiStockTab farmId={farm.id} farmName={farm.farm_name || 'BAA BAA Shed'} musharakahOnly={musharakahFilterActive} />
           )}
         </Suspense>
       </div>
