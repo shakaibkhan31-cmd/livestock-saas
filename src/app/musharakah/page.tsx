@@ -182,7 +182,16 @@ const addMusharakahPartner = async (formData: FormData) => {
     status: 'invited',
   }])
   if (error) return redirect(`/musharakah?error=${encodeURIComponent(error.message)}`)
-  return redirect(`/musharakah?msg=${encodeURIComponent('Partner Added.')}`)
+
+  // Partner ko Email pe Invite Link bhejo - Password Set karne ke liye
+  const { createAdminClient } = await import('@/utils/supabase/admin')
+  const admin = createAdminClient()
+  const { error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
+    redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/login`,
+  })
+  if (inviteError) return redirect(`/musharakah?error=${encodeURIComponent('Partner Added, lekin Invite Email nahi gaya: ' + inviteError.message)}`)
+
+  return redirect(`/musharakah?msg=${encodeURIComponent('Partner Added + Invite Email bhej diya. Partner Email se Password set karke Login karega.')}`)
 }
 
   // Server Action: Admin sets Musharakah Monthly Budget
