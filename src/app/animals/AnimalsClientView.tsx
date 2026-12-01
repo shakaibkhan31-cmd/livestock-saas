@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { isAdminRole } from '@/utils/rbac'
 import { normalizeMusharakahTag } from '@/utils/musharakah'
 
 export interface AnimalItem {
@@ -56,7 +55,7 @@ export default function AnimalsClientView({
   bulkWeightLogAction,
   recordSaleAction,
 }: AnimalsClientViewProps) {
-  const isAdmin = isAdminRole(role)
+  const isAdmin = String(role || '').toLowerCase() === 'admin'
   const [searchQuery, setSearchQuery] = useState('')
   const [filterOwnership, setFilterOwnership] = useState('All')
   const [filterMusharakahTag, setFilterMusharakahTag] = useState('All')
