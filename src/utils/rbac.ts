@@ -95,7 +95,6 @@ export async function getUserFarmAndRole(): Promise<UserFarmRoleResult> {
   const partnerQuery = supabase
     .from('musharakah_partners')
     .select('id, farm_id, pool_id, partner_name, cash_contributed, status, email, user_id')
-    .ilike('status', 'active')
 
   const { data: partnerRows, error: partnerErr } = user.email
     ? await partnerQuery.or(`user_id.eq.${user.id},email.ilike.${user.email}`)
@@ -156,7 +155,7 @@ export async function getUserFarmAndRole(): Promise<UserFarmRoleResult> {
   const isOwner = farm.owner_id === user.id
   const memberRoleLower = String(activeMembership?.role || '').trim().toLowerCase()
 
-  if (!isOwner && memberRoleLower !== 'admin' && activePartner && memberRoleLower === 'partner') {
+  if (!isOwner && memberRoleLower !== 'admin' && activePartner) {
     return {
       user: { id: user.id, email: user.email },
       farm,
