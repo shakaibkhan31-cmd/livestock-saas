@@ -160,6 +160,31 @@ export default async function MusharakahPage({
     else actualByCategory.set('Other', (actualByCategory.get('Other') || 0) + amt)
   }
 
+  // Server Action: Admin adds Musharakah Partner
+const addMusharakahPartner = async (formData: FormData) => {
+  'use server'
+  const auth = await getUserFarmAndRole()
+  if (!auth.user || !auth.farm || !isAdminRole(auth.role)) {
+    return redirect(`/musharakah?error=${encodeURIComponent('Access denied.')}`)
+  }
+  const partnerName = ((formData.get('partner_name') as string) || '').trim()
+  const email = ((formData.get('email') as string) || '').trim().toLowerCase()
+  const cash = Number((formData.get('cash_contributed') as string) || '0') || 0
+
+  const sb = await createClient()
+  const { error } = await sb.from('musharakah_partners').insert([{
+    farm_id: auth.farm.id,
+    pool_id: activePool.id,
+    user_id: null,
+    email: email,
+    partner_name: partnerName,
+    cash_contributed: cash,
+    status: 'invited',
+  }])
+  if (error) return redirect(`/musharakah?error=${encodeURIComponent(error.message)}`)
+  return redirect(`/musharakah?msg=${encodeURIComponent('Partner Added.')}`)
+}
+
   // Server Action: Admin sets Musharakah Monthly Budget
   const saveMonthlyBudget = async (formData: FormData) => {
     'use server'
@@ -530,6 +555,19 @@ export default async function MusharakahPage({
           <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium">
             {decodeURIComponent(sp.error)}
           </div>
+        )}
+
+        {/* Add Musharakah Partner - Admin Only */}
+        {isAdmin && (
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+        <h2 className="text-sm font-bold">Add Musharakah Partner</h2>
+        <form action={addMusharakahPartner} className="grid grid-cols-1 sm:grid-cols-4 gap-2 mt-3">
+        <input name="partner_name" required placeholder="Partner Name" className="px-3 py-2 border rounded-xl text-xs" />
+        <input name="email" type="email" required placeholder="Partner Email" className="px-3 py-2 border rounded-xl text-xs" />
+        <input name="cash_contributed" type="number" placeholder="Cash (Rs.)" className="px-3 py-2 border rounded-xl text-xs" />
+        <button className="px-3 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold">+ Add Partner</button>
+        </form>
+        </div>
         )}
 
         {/* Summary Cards */}
