@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { isAdminRole } from '@/utils/rbac'
+import { normalizeMusharakahTag } from '@/utils/musharakah'
 
 export interface AnimalItem {
   id: string
@@ -9,6 +11,7 @@ export interface AnimalItem {
   species: string
   breed_name?: string | null
   ownership: string
+  musharakah_tag?: string | null
   client_name?: string | null
   sex: string
   status: string
@@ -53,9 +56,10 @@ export default function AnimalsClientView({
   bulkWeightLogAction,
   recordSaleAction,
 }: AnimalsClientViewProps) {
-  const isAdmin = role === 'admin'
+  const isAdmin = isAdminRole(role)
   const [searchQuery, setSearchQuery] = useState('')
   const [filterOwnership, setFilterOwnership] = useState('All')
+  const [filterMusharakahTag, setFilterMusharakahTag] = useState('All')
   const [filterSpecies, setFilterSpecies] = useState('All')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
 
@@ -87,16 +91,19 @@ export default function AnimalsClientView({
 
   const filteredAnimals = animals.filter(animal => {
     const q = searchQuery.trim().toLowerCase()
+    const mTag = normalizeMusharakahTag(animal.musharakah_tag)
     const matchesSearch =
       !q ||
       animal.tag_id.toLowerCase().includes(q) ||
       animal.species.toLowerCase().includes(q) ||
+      mTag.toLowerCase().includes(q) ||
       (animal.breed_name && animal.breed_name.toLowerCase().includes(q)) ||
       (animal.client_name && animal.client_name.toLowerCase().includes(q))
 
     const matchesOwnership = filterOwnership === 'All' || animal.ownership === filterOwnership
+    const matchesTag = filterMusharakahTag === 'All' || mTag === filterMusharakahTag
     const matchesSpecies = filterSpecies === 'All' || animal.species === filterSpecies
-    return matchesSearch && matchesOwnership && matchesSpecies
+    return matchesSearch && matchesOwnership && matchesTag && matchesSpecies
   })
 
   const toggleSelect = (id: string) => {
@@ -115,13 +122,13 @@ export default function AnimalsClientView({
 
   const downloadSampleCsv = () => {
     const headers = isAdmin
-      ? 'tag_id,species,breed_name,sex,ownership,client_name,cost_basis,monthly_boarding_rate,acquisition_date'
+      ? 'tag_id,species,breed_name,sex,ownership,musharakah_tag,client_name,cost_basis,monthly_boarding_rate,acquisition_date'
       : 'tag_id,species,breed_name,sex,ownership,client_name,acquisition_date'
     const sample1 = isAdmin
-      ? 'G-08,Goat,Gulabi,Male,Self,,28000,0,2026-11-17'
+      ? 'G-08,Goat,Gulabi,Male,Self,Musharakah,,28000,0,2026-11-17'
       : 'G-08,Goat,Gulabi,Male,Self,,2026-11-17'
     const sample2 = isAdmin
-      ? 'G-09,Goat,Kamori,Male,Client,Zainab,0,5000,2026-11-17'
+      ? 'G-09,Goat,Kamori,Male,Client,Palai,Zainab,0,5000,2026-11-17'
       : 'G-09,Goat,Kamori,Male,Client,Zainab,2026-11-17'
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers, sample1, sample2].join('\n')
     const link = document.createElement('a')
@@ -173,6 +180,7 @@ export default function AnimalsClientView({
           'Species',
           'Breed',
           'Ownership',
+          'Musharakah Tag',
           'Client Name',
           'Sex',
           'Status',
@@ -198,6 +206,7 @@ export default function AnimalsClientView({
             a.species,
             a.breed_name || '',
             a.ownership,
+            normalizeMusharakahTag(a.musharakah_tag),
             a.client_name || '',
             a.sex,
             a.status,
@@ -351,6 +360,25 @@ export default function AnimalsClientView({
                 </button>
               </div>
 
+              {isAdmin && (
+                <div className="grid grid-cols-3 sm:flex items-center gap-1.5">
+                  {(['All', 'Musharakah', 'Self'] as const).map(tagOpt => (
+                    <button
+                      key={tagOpt}
+                      type="button"
+                      onClick={() => setFilterMusharakahTag(tagOpt)}
+                      className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition text-center ${
+                        filterMusharakahTag === tagOpt
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-amber-50/70 text-amber-900 border border-amber-200 hover:bg-amber-100'
+                      }`}
+                    >
+                      {tagOpt === 'All' ? 'All Tags' : tagOpt}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="h-5 w-px bg-slate-200 hidden lg:block mx-1"></div>
 
               <div className="grid grid-cols-3 sm:flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -428,6 +456,7 @@ export default function AnimalsClientView({
             filteredAnimals.map((animal) => {
               const isChecked = selectedIds.includes(animal.id)
               const isSelf = animal.ownership === 'Self'
+              const mTag = normalizeMusharakahTag(animal.musharakah_tag)
               const emoji = getSpeciesEmoji(animal.species)
 
               return (
@@ -453,7 +482,7 @@ export default function AnimalsClientView({
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <Link
                             href={`/animals/${animal.id}`}
                             className="font-mono font-bold text-sm text-green-700 hover:underline bg-green-50 px-2 py-0.5 rounded-lg border border-green-200"
@@ -471,6 +500,17 @@ export default function AnimalsClientView({
                           >
                             {animal.status}
                           </span>
+                          {isAdmin && (
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 text-[10px] font-semibold rounded-full border ${
+                                mTag === 'Musharakah'
+                                  ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              {mTag}
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs font-medium text-slate-800 mt-1 truncate">
                           {emoji} {animal.species}
@@ -571,7 +611,7 @@ export default function AnimalsClientView({
                 </th>
                 <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Animal / Tag ID</th>
                 <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Species &amp; Breed</th>
-                <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Ownership</th>
+                <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Ownership &amp; Tag</th>
                 {isAdmin && (
                   <th className="px-5 py-3.5 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Break-Even (Self)</th>
                 )}
@@ -587,6 +627,7 @@ export default function AnimalsClientView({
                 filteredAnimals.map((animal) => {
                   const isChecked = selectedIds.includes(animal.id)
                   const isSelf = animal.ownership === 'Self'
+                  const mTag = normalizeMusharakahTag(animal.musharakah_tag)
                   const emoji = getSpeciesEmoji(animal.species)
 
                   return (
@@ -629,14 +670,27 @@ export default function AnimalsClientView({
                         </div>
                         {animal.breed_name && <div className="text-xs text-slate-400">{animal.breed_name}</div>}
                       </td>
-                      <td className="px-5 py-4 whitespace-nowrap">
-                        <span className={`inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-full ${
-                          isSelf
-                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                            : 'bg-purple-50 text-purple-700 border border-purple-200'
-                        }`}>
-                          {animal.ownership} {animal.client_name ? `(${animal.client_name})` : ''}
-                        </span>
+                      <td className="px-5 py-4 whitespace-nowrap space-y-1">
+                        <div>
+                          <span className={`inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-full ${
+                            isSelf
+                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                              : 'bg-purple-50 text-purple-700 border border-purple-200'
+                          }`}>
+                            {animal.ownership} {animal.client_name ? `(${animal.client_name})` : ''}
+                          </span>
+                        </div>
+                        {isAdmin && (
+                          <div>
+                            <span className={`inline-flex items-center px-2 py-0.5 text-[10px] font-semibold rounded-full border ${
+                              mTag === 'Musharakah'
+                                ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                : 'bg-slate-100 text-slate-700 border-slate-200'
+                            }`}>
+                              {mTag}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       {isAdmin && (
                         <td className="px-5 py-4 whitespace-nowrap">
