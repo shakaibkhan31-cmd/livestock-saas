@@ -187,7 +187,7 @@ const addMusharakahPartner = async (formData: FormData) => {
   const { createAdminClient } = await import('@/utils/supabase/admin')
   const admin = createAdminClient()
   const { error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
-    redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=/set-password`,
+    redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/callback?next=/set-password`,
   })
   if (inviteError) return redirect(`/musharakah?error=${encodeURIComponent('Partner Added, lekin Invite Email nahi gaya: ' + inviteError.message)}`)
 
