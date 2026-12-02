@@ -5,7 +5,10 @@ import {
   calculateAllocatedCaretakerCost,
   calculateCaretakerPerAnimalPerDay,
   calculateMusharakahAccumulatedCost,
+  calculateMusharakahPoolMetrics,
+  createMusharakahApprovalIfNeeded,
   getDaysInYearMonth,
+  isVoidText,
   MUSHARAKAH_BUDGET_CATEGORIES,
   MusharakahBudgetCategory,
   UNBUDGETED_EXPENSE_THRESHOLD_PKR,
@@ -51,7 +54,6 @@ export default async function MusharakahPage({
   const selectedMonth =
     sp.month && /^\d{4}-\d{2}$/.test(sp.month) ? sp.month : todayStr.slice(0, 7)
   const daysInMonth = getDaysInYearMonth(selectedMonth)
-  const nextMonthStart = getNextMonthStartDate(selectedMonth)
 
   const supabase = await createClient()
 
@@ -140,9 +142,12 @@ export default async function MusharakahPage({
   ])
 
   const animals = musharakahAnimals || []
-  const finLogs = musharakahFinancials || []
+  const finLogs = (musharakahFinancials || []).filter((f: any) => !isVoidText(f.notes))
   const partnerList = partners || []
-  const activeAnimals = animals.filter((a: any) => a.status === 'Active')
+  const activeAnimals = animals.filter((a: any) => {
+    const st = String(a.status || '').trim()
+    return st === 'Active' || st === 'Alive'
+  })
   const avgMusharakahAnimals = Math.max(
     activeAnimals.length,
     animals.length > 0 ? activeAnimals.length : 1
@@ -159,6 +164,36 @@ export default async function MusharakahPage({
     daysInMonth,
     averageMusharakahAnimals: avgMusharakahAnimals,
   })
+
+  const partnerSharePct = Number(activePool.partner_profit_share_pct ?? 70)
+  const founderSharePct = Number(activePool.founder_profit_share_pct ?? 30)
+
+  const metrics = calculateMusharakahPoolMetrics({
+    partners: partnerList,
+    animals,
+    financialLogs: finLogs,
+    otherAssetsValue: Number(activePool.other_assets_value || 0),
+    liabilitiesAmount: Number(activePool.liabilities_amount || 0),
+    withdrawalsAmount: 0,
+    partnerProfitSharePct: partnerSharePct,
+    founderProfitSharePct: founderSharePct,
+  })
+
+  // Logged-in partner's own active share ("Mera Hissa")
+  const currentPartnerRow = isPartner
+    ? metrics.partnerBreakdowns.find(
+        (p: any) =>
+          (partnerRecord?.id && p.id === partnerRecord.id) ||
+          (partnerRecord?.email &&
+            String(p.email || '').toLowerCase() === String(partnerRecord.email).toLowerCase()) ||
+          (user.email && String(p.email || '').toLowerCase() === user.email.toLowerCase())
+      ) || null
+    : null
+
+  const meraHissaProfitPct =
+    currentPartnerRow && metrics.poolCapital > 0
+      ? (currentPartnerRow.cash / metrics.poolCapital) * 100
+      : 0
 
   // Budget & Actuals by Category for selectedMonth
   const budgetMap = new Map<MusharakahBudgetCategory, number>()
@@ -187,31 +222,6 @@ export default async function MusharakahPage({
     else actualByCategory.set('Other', (actualByCategory.get('Other') || 0) + amt)
   }
 
-  // Pool-level Revenue, Logged Expenses, and Profit/Loss Share Summary
-  let totalRevenue = 0
-  let totalLoggedExpenses = 0
-  for (const log of finLogs) {
-    const amt = Number(log.amount || 0)
-    if (log.entry_type === 'Revenue') totalRevenue += amt
-    else if (log.entry_type === 'Expense') totalLoggedExpenses += amt
-  }
-
-  const totalAnimalCost = animals.reduce(
-    (s: number, a: any) =>
-      s +
-      (Number(a.agreed_valuation || 0) > 0
-        ? Number(a.agreed_valuation)
-        : Number(a.cost_basis || 0)),
-    0
-  )
-
-  const totalPoolOutflow = totalAnimalCost + totalLoggedExpenses
-  const netPoolPnL = totalRevenue - totalPoolOutflow
-  const partnerSharePct = Number(activePool.partner_profit_share_pct ?? 50)
-  const founderSharePct = Number(activePool.founder_profit_share_pct ?? 50)
-  const partnerProfitShare = netPoolPnL > 0 ? (netPoolPnL * partnerSharePct) / 100 : 0
-  const founderProfitShare = netPoolPnL > 0 ? (netPoolPnL * founderSharePct) / 100 : 0
-
   // Server Action: Admin adds Musharakah Partner
   const addMusharakahPartner = async (formData: FormData) => {
     'use server'
@@ -222,9 +232,13 @@ export default async function MusharakahPage({
     const partnerName = ((formData.get('partner_name') as string) || '').trim()
     const email = ((formData.get('email') as string) || '').trim().toLowerCase()
     const cash = Math.max(0, Number((formData.get('cash_contributed') as string) || '0') || 0)
+    const rawRole = ((formData.get('partner_role') as string) || 'capital_partner').trim()
+    const partnerRole = rawRole === 'founder_as_partner' ? 'founder_as_partner' : 'capital_partner'
 
     if (!partnerName || !email) {
-      return redirect(`/musharakah?error=${encodeURIComponent('Partner name and email are required.')}`)
+      return redirect(
+        `/musharakah?error=${encodeURIComponent('Partner name and email are required.')}`
+      )
     }
 
     const sb = await createClient()
@@ -236,12 +250,12 @@ export default async function MusharakahPage({
         email,
         partner_name: partnerName,
         cash_contributed: cash,
+        role: partnerRole,
         status: 'invited',
       },
     ])
     if (error) return redirect(`/musharakah?error=${encodeURIComponent(error.message)}`)
 
-    // Partner ko Email pe Invite Link bhejo - Password Set karne ke liye
     const { createAdminClient } = await import('@/utils/supabase/admin')
     const admin = createAdminClient()
     const { error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
@@ -262,7 +276,7 @@ export default async function MusharakahPage({
     )
   }
 
-  // Server Action: Admin activates or updates partner status/cash
+  // Server Action: Admin updates partner status
   const updatePartnerStatus = async (formData: FormData) => {
     'use server'
     const auth = await getUserFarmAndRole()
@@ -272,7 +286,7 @@ export default async function MusharakahPage({
     const partnerId = ((formData.get('partner_id') as string) || '').trim()
     const nextStatus = ((formData.get('status') as string) || 'active').trim().toLowerCase()
 
-    if (!partnerId || !['active', 'invited', 'inactive'].includes(nextStatus)) {
+    if (!partnerId || !['active', 'invited', 'suspended', 'exited'].includes(nextStatus)) {
       return redirect(`/musharakah?error=${encodeURIComponent('Invalid partner status update.')}`)
     }
 
@@ -317,7 +331,7 @@ export default async function MusharakahPage({
     )
   }
 
-  // Server Action: Admin logs Musharakah Expense (flags >3,000 PKR unbudgeted/excess for Partner approval)
+  // Server Action: Admin logs Musharakah Expense (prevents duplicate pending approvals)
   const addMusharakahExpense = async (formData: FormData) => {
     'use server'
     const auth = await getUserFarmAndRole()
@@ -373,7 +387,7 @@ export default async function MusharakahPage({
 
     const { data: monthExpenses } = await sb
       .from('animal_financial_logs')
-      .select('amount, category')
+      .select('amount, category, notes')
       .eq('farm_id', auth.farm.id)
       .eq('musharakah_tag', 'Musharakah')
       .eq('entry_type', 'Expense')
@@ -382,6 +396,7 @@ export default async function MusharakahPage({
 
     const spentInCat = (monthExpenses || [])
       .filter((r: any) => {
+        if (isVoidText(r.notes)) return false
         const c = String(r.category || '').toLowerCase()
         if (mappedCat === 'Feed') return c.includes('feed')
         if (mappedCat === 'Vaccine') return c.includes('vacc')
@@ -402,25 +417,22 @@ export default async function MusharakahPage({
 
     const unbudgetedExcess = budgetAmt <= 0 ? amount : Math.max(0, spentInCat - budgetAmt)
     if (unbudgetedExcess > UNBUDGETED_EXPENSE_THRESHOLD_PKR) {
-      await sb.from('musharakah_approvals').insert([
-        {
-          farm_id: auth.farm.id,
-          pool_id: activePool.id,
-          musharakah_tag: 'Musharakah',
-          approval_type: 'unbudgeted_expense_over_threshold',
-          amount: unbudgetedExcess,
-          reason: `Unbudgeted/excess ${mappedCat} expense (PKR ${unbudgetedExcess.toLocaleString()} over budget) on ${txnDate}`,
-          status: 'pending',
-          related_animal_id: animalId,
-          payload: {
-            category: mappedCat,
-            total_expense: amount,
-            budget: budgetAmt,
-            spent: spentInCat,
-          },
-          requested_by: auth.user.id,
+      await createMusharakahApprovalIfNeeded({
+        supabase: sb,
+        farmId: auth.farm.id,
+        poolId: activePool.id,
+        approvalType: 'unbudgeted_expense_over_threshold',
+        amount: unbudgetedExcess,
+        reason: `Unbudgeted/excess ${mappedCat} expense (PKR ${unbudgetedExcess.toLocaleString()} over budget) on ${txnDate}`,
+        relatedAnimalId: animalId,
+        payload: {
+          category: mappedCat,
+          total_expense: amount,
+          budget: budgetAmt,
+          spent: spentInCat,
         },
-      ])
+        requestedBy: auth.user.id,
+      })
     }
 
     return redirect(
@@ -456,7 +468,7 @@ export default async function MusharakahPage({
 
     const { data: animalLogs } = await sb
       .from('animal_financial_logs')
-      .select('entry_type, category, amount')
+      .select('entry_type, category, amount, notes')
       .eq('animal_id', animalId)
       .eq('musharakah_tag', 'Musharakah')
 
@@ -464,7 +476,7 @@ export default async function MusharakahPage({
     let vaccineCost = 0
     let treatmentCost = 0
     for (const l of animalLogs || []) {
-      if (l.entry_type !== 'Expense') continue
+      if (l.entry_type !== 'Expense' || isVoidText(l.notes)) continue
       const c = String(l.category || '').toLowerCase()
       const amt = Number(l.amount || 0)
       if (c.includes('feed')) feedCost += amt
@@ -514,30 +526,27 @@ export default async function MusharakahPage({
 
     if (salePrice < totalAccumulatedCost) {
       const lossAmount = totalAccumulatedCost - salePrice
-      await sb.from('musharakah_approvals').insert([
-        {
-          farm_id: auth.farm.id,
-          pool_id: activePool.id,
-          musharakah_tag: 'Musharakah',
-          approval_type: 'sale_in_loss',
-          amount: lossAmount,
-          reason: `Loss sale for ${targetAnimal.tag_id}: Sale PKR ${salePrice.toLocaleString()} vs Total Accumulated Cost PKR ${totalAccumulatedCost.toLocaleString()}`,
-          status: 'pending',
-          related_animal_id: animalId,
-          payload: {
-            tag_id: targetAnimal.tag_id,
-            sale_price: salePrice,
-            total_accumulated_cost: totalAccumulatedCost,
-            purchase_or_agreed: baseValuation,
-            feed: feedCost,
-            vaccine: vaccineCost,
-            treatment: treatmentCost,
-            caretaker: caretakerCost,
-            days_held: daysHeld,
-          },
-          requested_by: auth.user.id,
+      await createMusharakahApprovalIfNeeded({
+        supabase: sb,
+        farmId: auth.farm.id,
+        poolId: activePool.id,
+        approvalType: 'sale_in_loss',
+        amount: lossAmount,
+        reason: `Loss sale for ${targetAnimal.tag_id}: Sale PKR ${salePrice.toLocaleString()} vs Total Accumulated Cost PKR ${totalAccumulatedCost.toLocaleString()}`,
+        relatedAnimalId: animalId,
+        payload: {
+          tag_id: targetAnimal.tag_id,
+          sale_price: salePrice,
+          total_accumulated_cost: totalAccumulatedCost,
+          purchase_or_agreed: baseValuation,
+          feed: feedCost,
+          vaccine: vaccineCost,
+          treatment: treatmentCost,
+          caretaker: caretakerCost,
+          days_held: daysHeld,
         },
-      ])
+        requestedBy: auth.user.id,
+      })
     }
 
     return redirect(
@@ -635,17 +644,29 @@ export default async function MusharakahPage({
     return redirect(`/musharakah?msg=${encodeURIComponent(`Approval ${decision}.`)}`)
   }
 
-  const totalPartnerCash = partnerList
-    .filter((p: any) => String(p.status || '').toLowerCase() === 'active')
-    .reduce((s: number, p: any) => s + Number(p.cash_contributed || 0), 0)
-
-  const invitedPartnerCash = partnerList
-    .filter((p: any) => String(p.status || '').toLowerCase() === 'invited')
-    .reduce((s: number, p: any) => s + Number(p.cash_contributed || 0), 0)
-
   return (
     <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-6">
+        {/* Musharakah Risk Disclaimer - Hamesha Dikhna Chahiye */}
+        <div className="p-4 bg-slate-900 text-white rounded-2xl text-center text-xs font-bold tracking-wide">
+          NO GUARANTEED CAPITAL&nbsp;&nbsp;•&nbsp;&nbsp;NO MINIMUM RETURN&nbsp;&nbsp;•&nbsp;&nbsp;GENUINE MUSHARAKAH RISK
+        </div>
+
+        {/* Pending Valuation Banner (Active whenever any contributed animal has valuation_pending = true) */}
+        {metrics.hasPendingValuation && (
+          <div className="p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl text-xs font-semibold">
+            Total Capital &amp; Ownership % Final Valuation ke Baad Lock Honge. Abhi ke Figures Provisional Hain.
+          </div>
+        )}
+
+        {/* Negative Cash In Hand Alert */}
+        {metrics.poolCashInHand < 0 && (
+          <div className="p-4 bg-rose-50 border border-rose-300 text-rose-900 rounded-2xl text-xs font-bold">
+            Alert: Pool Cash In Hand Negative hai (PKR {metrics.poolCashInHand.toLocaleString()}) — Pool ko aur Capital chahiye.
+          </div>
+        )}
+
+        {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -655,7 +676,7 @@ export default async function MusharakahPage({
               <h1 className="text-2xl font-bold text-slate-900">{activePool.pool_name}</h1>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Ring-fenced Musharakah pool ({partnerSharePct}% Partner / {founderSharePct}% Founder) • Month: {selectedMonth} ({daysInMonth} days)
+              Ring-fenced Musharakah pool ({partnerSharePct}% Partner Pool / {founderSharePct}% Founder Profit) • Month: {selectedMonth} ({daysInMonth} days)
             </p>
           </div>
 
@@ -686,11 +707,298 @@ export default async function MusharakahPage({
           </div>
         )}
 
-        {/* Add Musharakah Partner - Admin Only */}
-        {isAdmin && (
+        {/* 3 Core Capital & Cash Boxes */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-            <h2 className="text-sm font-bold text-slate-900">Add Musharakah Partner</h2>
-            <form action={addMusharakahPartner} className="grid grid-cols-1 sm:grid-cols-4 gap-2 mt-3">
+            <p className="text-xs text-slate-500">Pool Capital (Profit Ratio Base)</p>
+            <p className="text-2xl font-bold font-mono text-slate-900 mt-1">
+              PKR {metrics.poolCapital.toLocaleString()}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Active partners cash only • {metrics.activePartners.length} active partner(s)
+            </p>
+          </div>
+
+          <div
+            className={`p-4 rounded-2xl border shadow-sm ${
+              metrics.poolCashInHand < 0
+                ? 'bg-rose-50 border-rose-300'
+                : 'bg-white border-slate-200'
+            }`}
+          >
+            <p
+              className={`text-xs ${
+                metrics.poolCashInHand < 0 ? 'text-rose-800 font-bold' : 'text-slate-500'
+              }`}
+            >
+              Pool Cash In Hand
+            </p>
+            <p
+              className={`text-2xl font-bold font-mono mt-1 ${
+                metrics.poolCashInHand < 0 ? 'text-rose-700' : 'text-emerald-700'
+              }`}
+            >
+              PKR {metrics.poolCashInHand.toLocaleString()}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Pool Capital + Revenue - Expenses (Purchase Shamil hai) - Withdrawals (0)
+            </p>
+          </div>
+
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <p className="text-xs text-slate-500">
+              {isPartner ? 'Mera Hissa (Profit Share %)' : 'Total Capital (Ownership & Loss)'}
+            </p>
+            {isPartner ? (
+              <>
+                <p className="text-2xl font-bold font-mono text-amber-800 mt-1">
+                  {meraHissaProfitPct.toFixed(2)}%
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Cash PKR {Number(currentPartnerRow?.cash || 0).toLocaleString()} ÷ Pool Capital PKR{' '}
+                  {metrics.poolCapital.toLocaleString()}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-2xl font-bold font-mono text-slate-900 mt-1">
+                  {metrics.totalCapital === null
+                    ? 'TBD'
+                    : `PKR ${metrics.totalCapital.toLocaleString()}`}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Pool Capital + Founder Livestock Agreed Value (PKR{' '}
+                  {metrics.founderLivestockValuation.toLocaleString()})
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Section 1 (Outside Partner Table): Founder Card */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-900 text-white">
+                Managing Partner / Founder
+              </span>
+              <h2 className="text-base font-bold text-slate-900 mt-1">
+                Founder / Managing Partner ({farm.farm_name})
+              </h2>
+            </div>
+            <span className="text-xs font-mono font-bold text-slate-700">
+              Direct Profit Share: {founderSharePct}% Total Profit
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="text-[11px] text-slate-500">Livestock Contribution</p>
+              <p className="text-base font-bold font-mono text-slate-900 mt-1">
+                {metrics.hasPendingValuation
+                  ? 'TBD'
+                  : `PKR ${metrics.founderLivestockValuation.toLocaleString()}`}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="text-[11px] text-slate-500">Ownership % (Loss &amp; NAV)</p>
+              <p className="text-base font-bold font-mono text-slate-900 mt-1">
+                {metrics.founderOwnershipPct === null
+                  ? 'TBD'
+                  : `${metrics.founderOwnershipPct.toFixed(2)}%`}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="text-[11px] text-slate-500">Profit Share (Unrealized / Unpaid)</p>
+              <p className="text-base font-bold font-mono text-emerald-700 mt-1">
+                {founderSharePct}% Total Profit
+              </p>
+              <p className="text-[10px] text-slate-400">
+                PKR {Math.round(metrics.founderDirectProfit).toLocaleString()}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="text-[11px] text-slate-500">NAV Share (PKR)</p>
+              <p className="text-base font-bold font-mono text-slate-900 mt-1">
+                {metrics.founderNavShare === null
+                  ? 'TBD'
+                  : `PKR ${Math.round(metrics.founderNavShare).toLocaleString()}`}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Net Pool PnL (Unrealized) Breakdown */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-3">
+          <h2 className="text-base font-bold text-slate-900">Net Pool PnL (Unrealized)</h2>
+          <p className="text-xs text-slate-700 font-mono">
+            Total Revenue: PKR {metrics.totalRevenue.toLocaleString()}
+          </p>
+          <p className="text-xs text-slate-700 font-mono">
+            Operating Expense: PKR {metrics.operatingExpense.toLocaleString()} (Feed + Vaccine + Treatment + Caretaker + Transport)
+          </p>
+          <p className="text-xs text-slate-700 font-mono">
+            Animal Purchase (Capital, PnL me Nahi): PKR {metrics.purchaseExpense.toLocaleString()}
+          </p>
+          <p className="text-xs font-bold text-slate-900 font-mono">
+            Net Pool PnL (Unrealized): PKR {metrics.netPoolPnL.toLocaleString()} = Revenue - Operating Expense
+          </p>
+          <p className="text-xs text-emerald-800 font-mono">
+            Partner Pool Profit ({partnerSharePct}%): PKR {Math.round(metrics.partnerPoolProfit).toLocaleString()} — Unpaid
+          </p>
+          <p className="text-xs text-slate-800 font-mono">
+            Founder Direct Profit ({founderSharePct}%): PKR {Math.round(metrics.founderDirectProfit).toLocaleString()} — Unpaid
+          </p>
+          <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2">
+            Distributable Profit sirf Realized Cash Sale se hoga (Clause 14).
+            Zinda Janwar ki Kharidari Loss nahi hai, wo NAV me Asset hai.
+          </p>
+        </div>
+
+        {/* NAV Card (Clause 16) + Realized vs Unrealized P&L Note */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Net Asset Value (NAV) — Clause 16
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                NAV = Pool Cash In Hand + Active Musharakah Livestock + Other Assets − Liabilities
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[11px] text-slate-500">Current Pool NAV</p>
+              <p className="text-xl font-bold font-mono text-slate-900">
+                PKR {Math.round(metrics.nav).toLocaleString()}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="text-[11px] text-slate-500">Cash In Hand</p>
+              <p
+                className={`text-sm font-bold font-mono mt-1 ${
+                  metrics.poolCashInHand < 0 ? 'text-rose-700' : 'text-slate-900'
+                }`}
+              >
+                PKR {metrics.poolCashInHand.toLocaleString()}
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="text-[11px] text-slate-500">Active Livestock</p>
+              <p className="text-sm font-bold font-mono text-slate-900 mt-1">
+                PKR {metrics.activeMusharakahLivestockValue.toLocaleString()}
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="text-[11px] text-slate-500">Other Assets</p>
+              <p className="text-sm font-bold font-mono text-slate-900 mt-1">
+                PKR {metrics.otherAssets.toLocaleString()}
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="text-[11px] text-slate-500">Liabilities</p>
+              <p className="text-sm font-bold font-mono text-slate-900 mt-1">
+                PKR {metrics.liabilities.toLocaleString()}
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200">
+              <p className="text-[11px] text-amber-900">Caretaker / Head / Day</p>
+              <p className="text-sm font-bold font-mono text-amber-950 mt-1">
+                PKR {Math.round(caretakerPerAnimalPerDay).toLocaleString()}
+              </p>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2">
+            NAV me Livestock Valuation shamil hai. Distributable Profit sirf Realized Cash Sale se hoga (Clause 14).
+          </p>
+        </div>
+
+        {/* Section 2: Per-Partner Breakdown Table (ONLY musharakah_partners WHERE status = 'active') */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Per-Partner Capital, Ownership &amp; NAV Share
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Active Capital Partners only (Founder is shown separately above; rare founder_as_partner cash rows appear separately for their cash contribution)
+              </p>
+            </div>
+            <span className="text-xs text-slate-500">
+              {metrics.partnerBreakdowns.length} active row(s)
+            </span>
+          </div>
+
+          {metrics.partnerBreakdowns.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+                    <th className="py-3 px-4">Partner</th>
+                    <th className="py-3 px-4">Cash Contributed</th>
+                    <th className="py-3 px-4">Ownership % (Loss / NAV)</th>
+                    <th className="py-3 px-4">Profit Share % (Pool)</th>
+                    <th className="py-3 px-4">Profit Share (Unrealized / Unpaid)</th>
+                    <th className="py-3 px-4">NAV Share (PKR)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {metrics.partnerBreakdowns.map((p: any) => (
+                    <tr key={p.id}>
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-slate-900">{p.partner_name}</div>
+                        {p.role === 'founder_as_partner' && (
+                          <span className="inline-block mt-0.5 text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900">
+                            founder_as_partner (Cash Hat Only)
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 font-mono font-semibold text-slate-800">
+                        PKR {p.cash.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-800">
+                        {p.ownershipPct === null ? 'TBD' : `${p.ownershipPct.toFixed(2)}%`}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-800">
+                        {p.profitSharePct.toFixed(2)}%
+                      </td>
+                      <td className="py-3 px-4 font-mono text-emerald-700">
+                        PKR {Math.round(p.profitShareAmount).toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4 font-mono font-bold text-slate-900">
+                        {p.navShare === null
+                          ? 'TBD'
+                          : `PKR ${Math.round(p.navShare).toLocaleString()}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="p-6 text-center text-xs text-slate-400">
+              No active Capital Partners in this pool yet.
+            </div>
+          )}
+
+          <div className="px-6 py-3 bg-slate-50 border-t border-slate-100">
+            <p className="text-[11px] text-slate-500">
+              NO GUARANTEED CAPITAL • NO MINIMUM RETURN • GENUINE MUSHARAKAH RISK — Profit/Loss Actual Performance pe hoga, koi Fixed Return ka Wada nahi hai.
+            </p>
+          </div>
+        </div>
+
+        {/* Admin: Add Capital Partner & Manage Partner Roster (All Statuses) */}
+        {isAdmin && (
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <h2 className="text-sm font-bold text-slate-900">Add Capital Partner</h2>
+            <form
+              action={addMusharakahPartner}
+              className="grid grid-cols-1 sm:grid-cols-5 gap-2"
+            >
               <input
                 name="partner_name"
                 required
@@ -711,6 +1019,14 @@ export default async function MusharakahPage({
                 placeholder="Cash (Rs.)"
                 className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
               />
+              <select
+                name="partner_role"
+                defaultValue="capital_partner"
+                className="px-3 py-2 border border-slate-300 rounded-xl text-xs bg-white"
+              >
+                <option value="capital_partner">capital_partner</option>
+                <option value="founder_as_partner">founder_as_partner (Cash)</option>
+              </select>
               <button
                 type="submit"
                 className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold"
@@ -718,138 +1034,45 @@ export default async function MusharakahPage({
                 + Add Partner
               </button>
             </form>
-          </div>
-        )}
 
-        {/* Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-            <p className="text-xs text-slate-500">Musharakah Animals</p>
-            <p className="text-2xl font-bold font-mono text-slate-900 mt-1">
-              {animals.length}{' '}
-              <span className="text-xs font-normal text-slate-500">
-                ({activeAnimals.length} Active)
-              </span>
+            <p className="text-[11px] text-slate-500">
+              NO GUARANTEED CAPITAL • NO MINIMUM RETURN • GENUINE MUSHARAKAH RISK — Profit/Loss Actual Performance pe hoga, koi Fixed Return ka Wada nahi hai.
             </p>
-          </div>
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-            <p className="text-xs text-slate-500">Active Partner Cash</p>
-            <p className="text-2xl font-bold font-mono text-emerald-700 mt-1">
-              PKR {totalPartnerCash.toLocaleString()}
-            </p>
-            {invitedPartnerCash > 0 && (
-              <p className="text-[11px] text-amber-600 mt-0.5">
-                + PKR {invitedPartnerCash.toLocaleString()} in invited partners
-              </p>
-            )}
-          </div>
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-            <p className="text-xs text-slate-500">Musharakah Valuation Pool</p>
-            <p className="text-2xl font-bold font-mono text-slate-900 mt-1">
-              PKR {totalAnimalCost.toLocaleString()}
-            </p>
-          </div>
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-            <p className="text-xs text-slate-500">Caretaker / Animal / Day</p>
-            <p className="text-2xl font-bold font-mono text-amber-700 mt-1">
-              PKR {Math.round(caretakerPerAnimalPerDay).toLocaleString()}
-            </p>
-            <p className="text-[11px] text-slate-400">
-              Wage {monthlyCaretakerWage.toLocaleString()} ÷ ({daysInMonth}d × {avgMusharakahAnimals} head)
-            </p>
-          </div>
-        </div>
 
-        {/* Pool Profit / Loss & Share Breakdown */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-100">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">Pool Profit / Loss &amp; Share Breakdown</h2>
-              <p className="text-[11px] text-slate-500">
-                Revenue vs Animal Valuation + Logged Expenses • Profit Ratio: {partnerSharePct}% Partner / {founderSharePct}% Founder
-              </p>
-            </div>
-            <span
-              className={`text-xs font-mono font-bold px-2.5 py-1 rounded-full ${
-                netPoolPnL >= 0
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                  : 'bg-rose-50 text-rose-800 border border-rose-200'
-              }`}
-            >
-              Net P&amp;L: {netPoolPnL >= 0 ? '+' : '-'}PKR {Math.abs(netPoolPnL).toLocaleString()}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4">
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-              <p className="text-[11px] text-slate-500">Total Revenue</p>
-              <p className="text-base font-bold font-mono text-emerald-700 mt-1">
-                PKR {totalRevenue.toLocaleString()}
-              </p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-              <p className="text-[11px] text-slate-500">Valuation + Logged Expenses</p>
-              <p className="text-base font-bold font-mono text-slate-900 mt-1">
-                PKR {totalPoolOutflow.toLocaleString()}
-              </p>
-              <p className="text-[10px] text-slate-400">
-                Val: {totalAnimalCost.toLocaleString()} • Exp: {totalLoggedExpenses.toLocaleString()}
-              </p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200">
-              <p className="text-[11px] text-amber-900">Partner Profit Share ({partnerSharePct}%)</p>
-              <p className="text-base font-bold font-mono text-amber-950 mt-1">
-                PKR {Math.round(partnerProfitShare).toLocaleString()}
-              </p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-              <p className="text-[11px] text-slate-600">Founder Profit Share ({founderSharePct}%)</p>
-              <p className="text-base font-bold font-mono text-slate-900 mt-1">
-                PKR {Math.round(founderProfitShare).toLocaleString()}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Partners Roster */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">Musharakah Partners</h2>
-            <span className="text-xs text-slate-500">{partnerList.length} partner(s)</span>
-          </div>
-          {partnerList.length > 0 ? (
-            <div className="divide-y divide-slate-100">
-              {partnerList.map((p: any) => {
-                const st = String(p.status || 'invited').toLowerCase()
-                return (
-                  <div
-                    key={p.id}
-                    className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900">{p.partner_name}</span>
-                        <span
-                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                            st === 'active'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : st === 'invited'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {p.status}
-                        </span>
+            {partnerList.length > 0 && (
+              <div className="pt-4 border-t border-slate-100 divide-y divide-slate-100">
+                {partnerList.map((p: any) => {
+                  const st = String(p.status || 'invited').toLowerCase()
+                  return (
+                    <div
+                      key={p.id}
+                      className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-slate-900">
+                            {p.partner_name}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                              st === 'active'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : st === 'invited'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {p.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {p.email} • Cash:{' '}
+                          <strong className="font-mono text-slate-800">
+                            PKR {Number(p.cash_contributed || 0).toLocaleString()}
+                          </strong>
+                        </p>
                       </div>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {p.email} • Cash Contributed:{' '}
-                        <strong className="font-mono text-slate-800">
-                          PKR {Number(p.cash_contributed || 0).toLocaleString()}
-                        </strong>
-                      </p>
-                    </div>
 
-                    {isAdmin && (
                       <form action={updatePartnerStatus} className="flex items-center gap-2">
                         <input type="hidden" name="partner_id" value={p.id} />
                         <select
@@ -859,7 +1082,8 @@ export default async function MusharakahPage({
                         >
                           <option value="invited">invited</option>
                           <option value="active">active</option>
-                          <option value="inactive">inactive</option>
+                          <option value="suspended">suspended</option>
+                          <option value="exited">exited</option>
                         </select>
                         <button
                           type="submit"
@@ -868,17 +1092,13 @@ export default async function MusharakahPage({
                           Update
                         </button>
                       </form>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            <div className="p-6 text-center text-xs text-slate-400">
-              No Musharakah partners added to this pool yet.
-            </div>
-          )}
-        </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Musharakah Monthly Budget (Set by Admin, View-only for Partner) */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
