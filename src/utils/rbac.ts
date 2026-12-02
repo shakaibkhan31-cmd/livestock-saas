@@ -136,6 +136,7 @@ export async function getUserFarmAndRole(): Promise<UserFarmRoleResult> {
     farm = (ownedFarm as FarmRecord) || null
   }
 
+  // --- FIX: Farm NULL bhi ho to Partner ko mat bhoolo ---
   if (!farm) {
     console.warn('[getUserFarmAndRole] farm resolved as null', {
       userId: user.id,
@@ -143,6 +144,17 @@ export async function getUserFarmAndRole(): Promise<UserFarmRoleResult> {
       targetFarmId,
       membershipCount: memberships.length,
     })
+    // Agar Active Partner hai, to usko Partner hi return karo
+    // Farm ke liye Dummy Farm bana do taake !farm wali Check Onboarding na bheje
+    if (activePartner) {
+      return {
+        user: { id: user.id, email: user.email },
+        farm: { id: activePartner.farm_id, farm_name: '' } as FarmRecord,
+        role: 'partner',
+        isSuspended: Boolean(suspendedMembership),
+        partnerRecord: activePartner,
+      }
+    }
     return {
       user: { id: user.id, email: user.email },
       farm: null,
@@ -151,6 +163,7 @@ export async function getUserFarmAndRole(): Promise<UserFarmRoleResult> {
       partnerRecord: null,
     }
   }
+  // --- FIX KHATAM ---
 
   const isOwner = farm.owner_id === user.id
   const memberRoleLower = String(activeMembership?.role || '').trim().toLowerCase()
