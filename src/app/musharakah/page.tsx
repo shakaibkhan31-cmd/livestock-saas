@@ -180,13 +180,12 @@ export default async function MusharakahPage({
   })
 
   // Logged-in partner's own active share ("Mera Hissa")
+  const partnerEmail = String((partnerRecord as any)?.email || user.email || '').toLowerCase()
   const currentPartnerRow = isPartner
     ? metrics.partnerBreakdowns.find(
         (p: any) =>
           (partnerRecord?.id && p.id === partnerRecord.id) ||
-          (partnerRecord?.email &&
-            String(p.email || '').toLowerCase() === String(partnerRecord.email).toLowerCase()) ||
-          (user.email && String(p.email || '').toLowerCase() === user.email.toLowerCase())
+          (partnerEmail && String(p.email || '').toLowerCase() === partnerEmail)
       ) || null
     : null
 
