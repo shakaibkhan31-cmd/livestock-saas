@@ -18,13 +18,16 @@ export default function SetPasswordPage() {
 
   useEffect(() => {
     // Invite hai ya Password Reset? URL se pehchano
-    // Recovery link me hota hai: ?type=recovery ya #...&type=recovery
     const search = window.location.search
     const hash = window.location.hash
     const recovery =
       search.includes('type=recovery') || hash.includes('type=recovery')
     setIsRecovery(recovery)
     if (recovery) setMsg('Password reset link verify ho raha hai...')
+
+    // Listener ko bahar rakhenge taake cleanup me band kar sakein
+    let listener: any = null
+    let cancelled = false
 
     const init = async () => {
       // Case 1: ?code=... (PKCE verify link)
@@ -43,40 +46,49 @@ export default function SetPasswordPage() {
       }
 
       // Case 2: #access_token=... (hash link) — supabase-js khud handle karta hai
-      // Thoda wait karo taake hash se session ban jaye
       const { data } = await supabase.auth.getSession()
+      if (cancelled) return
       if (data.session) {
         setReady(true)
         setMsg('')
-      } else {
-        // Ek baar auth change ka bhi wait karo (hash wale case ke liye)
-        const { data: listener } = supabase.auth.onAuthStateChange(
-          (_event, session) => {
-            if (session) {
-              setReady(true)
-              setMsg('')
-              setLoading(false)
-            }
-          }
-        )
-        // 2 sec baad bhi session na aaye to expired samjho
-        setTimeout(async () => {
-          const { data: retry } = await supabase.auth.getSession()
-          if (!retry.session) {
-            setMsg(
-              recovery
-                ? 'Link expire ho gaya hai. Login page se dobara Reset Link mangwayein.'
-                : 'Link expire ho gaya hai. Admin se dobara Invite mangwayein.'
-            )
-          }
-          setLoading(false)
-        }, 2000)
-        listener.subscription.unsubscribe()
+        setLoading(false)
         return
       }
-      setLoading(false)
+
+      // Session abhi nahi aaya — Auth Change ka wait karo
+      const { data: l } = supabase.auth.onAuthStateChange(
+        (_event, session) => {
+          if (session) {
+            setReady(true)
+            setMsg('')
+            setLoading(false)
+          }
+        }
+      )
+      listener = l
+
+      // 3 sec baad bhi session na aaye to expired samjho
+      setTimeout(async () => {
+        if (cancelled) return
+        const { data: retry } = await supabase.auth.getSession()
+        if (!retry.session) {
+          setMsg(
+            recovery
+              ? 'Link expire ho gaya hai. Login page se dobara Reset Link mangwayein.'
+              : 'Link expire ho gaya hai. Admin se dobara Invite mangwayein.'
+          )
+        }
+        setLoading(false)
+      }, 3000)
     }
+
     init()
+
+    // Sahi Cleanup — Yehi useEffect ka return hai
+    return () => {
+      cancelled = true
+      if (listener) listener.subscription.unsubscribe()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
