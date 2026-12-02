@@ -130,6 +130,33 @@ export default function SetPasswordPage() {
       setSubmitting(false)
       return
     }
+
+    // --- NAYA FIX: Partner Row ko user_id se Link karo ---
+    // musharakah_partners me user_id NULL hota hai, sirf email hoti hai.
+    // Pehle usko Link karenge, phir Redirect karenge.
+    const { data: { user } } = await supabase.auth.getUser()
+    if (user && user.email) {
+      // 1. Jahan Email match kare aur user_id NULL ho, wahan user_id daal do
+      await supabase
+        .from('musharakah_partners')
+        .update({ user_id: user.id })
+        .eq('email', user.email)
+        .is('user_id', null)
+
+      // 2. Ab Check karo — user_id se YA Email se
+      const { data: partner } = await supabase
+        .from('musharakah_partners')
+        .select('id')
+        .or(`user_id.eq.${user.id},email.eq.${user.email}`)
+        .maybeSingle()
+
+      if (partner) {
+        router.push('/musharakah')
+        return
+      }
+    }
+    // --- FIX KHATAM ---
+
     router.push('/animals')
   }
 
