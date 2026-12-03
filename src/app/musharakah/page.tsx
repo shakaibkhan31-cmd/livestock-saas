@@ -1,5 +1,6 @@
 import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
+import Link from 'next/link'
 import { getUserFarmAndRole, isAdminRole, isPartnerRole } from '@/utils/rbac'
 import {
   calculateAllocatedCaretakerCost,
@@ -283,6 +284,71 @@ export default async function MusharakahPage({
     else if (c.includes('transport') || c.includes('mandi'))
       actualByCategory.set('Transport', (actualByCategory.get('Transport') || 0) + amt)
     else actualByCategory.set('Other', (actualByCategory.get('Other') || 0) + amt)
+  }
+
+  // Server Action: Admin updates Pool Settings (caretaker wage, other assets, liabilities, shares)
+  const updatePoolSettings = async (formData: FormData) => {
+    'use server'
+    const auth = await getUserFarmAndRole()
+    if (!auth.user || !auth.farm || !isAdminRole(auth.role)) {
+      return redirect(`/musharakah?error=${encodeURIComponent('Access denied: Admin only.')}`)
+    }
+
+    const poolName = ((formData.get('pool_name') as string) || '').trim() || activePool.pool_name
+    const nextPartnerPct = Math.max(
+      0,
+      Math.min(100, Number((formData.get('partner_profit_share_pct') as string) || '70') || 0)
+    )
+    const nextFounderPct = Math.max(
+      0,
+      Math.min(100, Number((formData.get('founder_profit_share_pct') as string) || '30') || 0)
+    )
+    const nextCaretakerWage = Math.max(
+      0,
+      Number((formData.get('monthly_caretaker_wage') as string) || '0') || 0
+    )
+    const nextOtherAssets = Math.max(
+      0,
+      Number((formData.get('other_assets_value') as string) || '0') || 0
+    )
+    const nextLiabilities = Math.max(
+      0,
+      Number((formData.get('liabilities_amount') as string) || '0') || 0
+    )
+
+    if (Math.round((nextPartnerPct + nextFounderPct) * 100) !== 10000) {
+      return redirect(
+        `/musharakah?month=${selectedMonth}&error=${encodeURIComponent(
+          'Partner Profit Share % + Founder Profit Share % ka sum 100% hona chahiye.'
+        )}`
+      )
+    }
+
+    const sb = await createClient()
+    const { error } = await sb
+      .from('musharakah_pools')
+      .update({
+        pool_name: poolName,
+        partner_profit_share_pct: nextPartnerPct,
+        founder_profit_share_pct: nextFounderPct,
+        monthly_caretaker_wage: nextCaretakerWage,
+        other_assets_value: nextOtherAssets,
+        liabilities_amount: nextLiabilities,
+      })
+      .eq('id', activePool.id)
+      .eq('farm_id', auth.farm.id)
+
+    if (error) {
+      return redirect(
+        `/musharakah?month=${selectedMonth}&error=${encodeURIComponent(error.message)}`
+      )
+    }
+
+    return redirect(
+      `/musharakah?month=${selectedMonth}&msg=${encodeURIComponent(
+        'Musharakah Pool settings updated.'
+      )}`
+    )
   }
 
   // Server Action: Admin adds Musharakah Partner
@@ -785,20 +851,29 @@ export default async function MusharakahPage({
             </p>
           </div>
 
-          <form method="GET" action="/musharakah" className="flex items-center gap-2">
-            <input
-              type="month"
-              name="month"
-              defaultValue={selectedMonth}
-              className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono text-slate-900"
-            />
-            <button
-              type="submit"
-              className="px-3.5 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold"
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={`/musharakah/statement?month=${selectedMonth}`}
+              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition"
             >
-              Load Month
-            </button>
-          </form>
+              📄 Monthly Statement
+            </Link>
+
+            <form method="GET" action="/musharakah" className="flex items-center gap-2">
+              <input
+                type="month"
+                name="month"
+                defaultValue={selectedMonth}
+                className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono text-slate-900"
+              />
+              <button
+                type="submit"
+                className="px-3.5 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold"
+              >
+                Load Month
+              </button>
+            </form>
+          </div>
         </div>
 
         {sp.msg && (
@@ -1220,9 +1295,108 @@ export default async function MusharakahPage({
           </div>
         </div>
 
-        {/* Admin: Add Capital Partner, Manage Partner Roster & Record Payouts */}
+        {/* Admin: Pool Settings, Add Capital Partner, Manage Partner Roster & Record Payouts */}
         {isAdmin && (
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-6">
+            {/* Pool Settings */}
+            <div className="space-y-3 pb-5 border-b border-slate-200">
+              <h2 className="text-sm font-bold text-slate-900">Musharakah Pool Settings</h2>
+              <form
+                action={updatePoolSettings}
+                className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5"
+              >
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Pool Name
+                  </label>
+                  <input
+                    name="pool_name"
+                    type="text"
+                    required
+                    defaultValue={activePool.pool_name}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Partner Share %
+                  </label>
+                  <input
+                    name="partner_profit_share_pct"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    required
+                    defaultValue={partnerSharePct}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Founder Share %
+                  </label>
+                  <input
+                    name="founder_profit_share_pct"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    required
+                    defaultValue={founderSharePct}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Caretaker Wage / Mo
+                  </label>
+                  <input
+                    name="monthly_caretaker_wage"
+                    type="number"
+                    min="0"
+                    step="1"
+                    defaultValue={monthlyCaretakerWage}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Other Assets (PKR)
+                  </label>
+                  <input
+                    name="other_assets_value"
+                    type="number"
+                    min="0"
+                    step="1"
+                    defaultValue={Number(activePool.other_assets_value || 0)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Liabilities (PKR)
+                  </label>
+                  <input
+                    name="liabilities_amount"
+                    type="number"
+                    min="0"
+                    step="1"
+                    defaultValue={Number(activePool.liabilities_amount || 0)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono"
+                  />
+                </div>
+                <div className="sm:col-span-3 lg:col-span-6 flex justify-end">
+                  <button
+                    type="submit"
+                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold"
+                  >
+                    Save Pool Settings
+                  </button>
+                </div>
+              </form>
+            </div>
+
             <div className="space-y-4">
               <h2 className="text-sm font-bold text-slate-900">Add Capital Partner</h2>
               <form
