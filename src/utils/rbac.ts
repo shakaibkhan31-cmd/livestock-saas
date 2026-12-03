@@ -67,22 +67,7 @@ export async function getUserFarmAndRole(): Promise<UserFarmRoleResult> {
     console.error('[getUserFarmAndRole] farm_users by user_id error:', memByIdErr.message)
   }
 
-  let memberships = membershipsById || []
-
-  if (memberships.length === 0 && user.email) {
-    const { data: membershipsByEmail, error: memByEmailErr } = await supabase
-      .from('farm_users')
-      .select('id, farm_id, role, status, user_id')
-      .ilike('email', user.email)
-
-    if (memByEmailErr) {
-      if (!memByEmailErr.message.toLowerCase().includes('column')) {
-        console.error('[getUserFarmAndRole] farm_users by email error:', memByEmailErr.message)
-      }
-    } else if (membershipsByEmail && membershipsByEmail.length > 0) {
-      memberships = membershipsByEmail
-    }
-  }
+  const memberships = membershipsById || []
 
   const activeMembership =
     memberships.find((m: any) => String(m.status || '').trim().toLowerCase() === 'active') || null
@@ -148,6 +133,16 @@ export async function getUserFarmAndRole(): Promise<UserFarmRoleResult> {
         role: 'partner',
         isSuspended: Boolean(suspendedMembership),
         partnerRecord: activePartner,
+      }
+    }
+    if (activeMembership?.farm_id) {
+      const mRole = String(activeMembership.role || '').trim().toLowerCase()
+      return {
+        user: { id: user.id, email: user.email },
+        farm: { id: activeMembership.farm_id, farm_name: '' } as FarmRecord,
+        role: mRole === 'farm_worker' ? 'staff' : activeMembership.role,
+        isSuspended: false,
+        partnerRecord: null,
       }
     }
     return {
