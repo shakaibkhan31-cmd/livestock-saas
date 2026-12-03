@@ -1,22 +1,28 @@
 import { createClient } from '@/utils/supabase/server'
+import { getDefaultLandingRoute, getUserFarmAndRole } from '@/utils/rbac'
 import { redirect } from 'next/navigation'
 
-export default function OnboardingPage() {
+export default async function OnboardingPage() {
+  const { user, farm, role } = await getUserFarmAndRole()
+  if (!user) return redirect('/login')
+  if (farm) return redirect(getDefaultLandingRoute(role))
+
   const createFarm = async (formData: FormData) => {
     'use server'
     const farmName = formData.get('farmName') as string
     const supabase = await createClient()
 
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return redirect('/login')
+    const {
+      data: { user: currentUser },
+    } = await supabase.auth.getUser()
+    if (!currentUser) return redirect('/login')
 
-    const { error } = await supabase.from('farms').insert([
-      { farm_name: farmName, owner_id: user.id }
-    ])
+    const { error } = await supabase
+      .from('farms')
+      .insert([{ farm_name: farmName, owner_id: currentUser.id }])
 
     if (error) {
       console.error('Error creating farm:', error.message)
-      // Error ko screen par dekhne ke liye message pass karein
       return redirect(`/onboarding?message=${encodeURIComponent(error.message)}`)
     }
 
@@ -40,7 +46,7 @@ export default function OnboardingPage() {
             type="submit"
             className="py-2 text-white bg-green-600 rounded-md hover:bg-green-700 transition font-medium"
           >
-            Create Farm & Continue
+            Create Farm &amp; Continue
           </button>
         </form>
       </div>

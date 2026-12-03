@@ -12,7 +12,6 @@ export default function SetPasswordPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
-  // Recovery ko yahin pehchan lo, Effect me setState nahi karna padega
   const [isRecovery] = useState(() => {
     if (typeof window === 'undefined') return false
     return (
@@ -34,12 +33,10 @@ export default function SetPasswordPage() {
     const recovery =
       search.includes('type=recovery') || hash.includes('type=recovery')
 
-    // Listener ka sahi Type — any nahi
     let listener: { subscription: { unsubscribe: () => void } } | null = null
     let cancelled = false
 
     const init = async () => {
-      // --- FIX: Hash se Token Haath se Pakro ---
       const hashParams = new URLSearchParams(hash.replace('#', ''))
       const access_token = hashParams.get('access_token')
       const refresh_token = hashParams.get('refresh_token')
@@ -58,9 +55,7 @@ export default function SetPasswordPage() {
           return
         }
       }
-      // --- FIX KHATAM ---
 
-      // Case 1: ?code=...
       const code = new URLSearchParams(search).get('code')
       if (code) {
         const { error } = await supabase.auth.exchangeCodeForSession(code)
@@ -75,7 +70,6 @@ export default function SetPasswordPage() {
         }
       }
 
-      // Case 2: getSession check
       const { data } = await supabase.auth.getSession()
       if (cancelled) return
       if (data.session) {
@@ -124,6 +118,7 @@ export default function SetPasswordPage() {
     if (password.length < 6) return setMsg('Password kam az kam 6 characters ka ho.')
     if (password !== confirm) return setMsg('Dono password match nahi kar rahe.')
     setSubmitting(true)
+
     const { error } = await supabase.auth.updateUser({ password })
     if (error) {
       setMsg(error.message)
@@ -131,33 +126,42 @@ export default function SetPasswordPage() {
       return
     }
 
-    // --- NAYA FIX: Partner Row ko user_id se Link karo ---
-    // musharakah_partners me user_id NULL hota hai, sirf email hoti hai.
-    // Pehle usko Link karenge, phir Redirect karenge.
-    const { data: { user } } = await supabase.auth.getUser()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+
     if (user && user.email) {
-      // 1. Jahan Email match kare aur user_id NULL ho, wahan user_id daal do
+      const normalizedEmail = user.email.trim()
+
+      // 1. Email match kare to user_id link karo aur status 'active' kar do
       await supabase
         .from('musharakah_partners')
-        .update({ user_id: user.id })
-        .eq('email', user.email)
-        .is('user_id', null)
+        .update({ user_id: user.id, status: 'active' })
+        .ilike('email', normalizedEmail)
 
-      // 2. Ab Check karo — user_id se YA Email se
+      // 2. Agar user_id pehle se linked tha lekin status 'invited' tha, to usay bhi 'active' karo
+      await supabase
+        .from('musharakah_partners')
+        .update({ status: 'active' })
+        .eq('user_id', user.id)
+        .eq('status', 'invited')
+
+      // 3. Check karo ke ye user Musharakah partner hai ya nahi
       const { data: partner } = await supabase
         .from('musharakah_partners')
         .select('id')
-        .or(`user_id.eq.${user.id},email.eq.${user.email}`)
+        .or(`user_id.eq.${user.id},email.ilike.${normalizedEmail}`)
         .maybeSingle()
 
       if (partner) {
         router.push('/musharakah')
+        router.refresh()
         return
       }
     }
-    // --- FIX KHATAM ---
 
     router.push('/animals')
+    router.refresh()
   }
 
   if (loading) return <p className="p-6 text-center">{msg}</p>
@@ -165,7 +169,10 @@ export default function SetPasswordPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-gray-50">
-      <form onSubmit={onSubmit} className="bg-white rounded-2xl border shadow-lg p-6 w-full max-w-sm space-y-3">
+      <form
+        onSubmit={onSubmit}
+        className="bg-white rounded-2xl border shadow-lg p-6 w-full max-w-sm space-y-3"
+      >
         <h1 className="text-xl font-bold">
           {isRecovery ? 'Reset Your Password' : 'Set Your Password'}
         </h1>
