@@ -73,8 +73,8 @@ export default async function PalaiStockTab({
 
   const filteredGlobalForCash = musharakahOnly ? [] : (allGlobalTxnsForTotals || [])
   const filteredAnimalForCash = musharakahOnly
-  ? animalFinLogs.filter((f: any) => f.musharakah_tag === 'Musharakah')
-  : animalFinLogs
+    ? animalFinLogs.filter((f: any) => f.musharakah_tag === 'Musharakah')
+    : animalFinLogs
 
   const contactPhoneByName: Record<string, string> = {}
   ;(contactsList || []).forEach(c => {
@@ -111,6 +111,7 @@ export default async function PalaiStockTab({
     const totalBilled = Math.max(accruedBoarding, autoBilledRevenue)
     const totalPaid = Math.max(0, totalRevenueRecorded - autoBilledRevenue)
     const balanceDue = Math.max(0, totalBilled - totalPaid)
+    const advanceBalance = Math.max(0, totalPaid - totalBilled)
     const clientName = a.client_name || 'Unnamed Client'
 
     // Individual client payments (for 🧾 Receipt buttons), newest first
@@ -155,6 +156,7 @@ export default async function PalaiStockTab({
       totalBilled,
       totalPaid,
       balanceDue,
+      advanceBalance,
       whatsappUrl,
       payments,
     }
@@ -163,6 +165,7 @@ export default async function PalaiStockTab({
   const totalPalaiBilled = palaiClientLedger.reduce((s, r) => s + r.totalBilled, 0)
   const totalPalaiPaid = palaiClientLedger.reduce((s, r) => s + r.totalPaid, 0)
   const totalPalaiDue = palaiClientLedger.reduce((s, r) => s + r.balanceDue, 0)
+  const totalPalaiAdvance = palaiClientLedger.reduce((s, r) => s + r.advanceBalance, 0)
   const overduePalaiClients = palaiClientLedger.filter(r => r.balanceDue > 0)
 
   // Cash items for 30-day Short-Cycle Cash Engine Summary
@@ -607,7 +610,7 @@ export default async function PalaiStockTab({
             </h2>
             <p className="text-xs text-slate-500">
               Total Billed (30-day blocks) vs. Total Cash Received from client payments, with
-              1-click WhatsApp reminders for overdue dues
+              1-click WhatsApp reminders for overdue dues and advance payment support
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
@@ -617,6 +620,11 @@ export default async function PalaiStockTab({
             <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
               Total Cash Received: Rs. {totalPalaiPaid.toLocaleString()}
             </span>
+            {totalPalaiAdvance > 0 && (
+              <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">
+                Advance: Rs. {totalPalaiAdvance.toLocaleString()}
+              </span>
+            )}
             <span
               className={`px-2.5 py-1 rounded-lg font-bold border ${
                 totalPalaiDue > 0
@@ -726,6 +734,10 @@ export default async function PalaiStockTab({
                         <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
                           Rs. {row.balanceDue.toLocaleString()} Due
                         </span>
+                      ) : row.advanceBalance > 0 ? (
+                        <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          Rs. {row.advanceBalance.toLocaleString()} Advance
+                        </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                           Settled
@@ -750,43 +762,41 @@ export default async function PalaiStockTab({
                           </a>
                         )}
 
-                        {row.balanceDue <= 0 ? (
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
-                            ✓ Paid
-                          </span>
-                        ) : (
-                          <form
-                            action={logPalaiPaymentAction}
-                            className="inline-flex items-center gap-1.5"
+                        <form
+                          action={logPalaiPaymentAction}
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          <input type="hidden" name="animalId" value={row.id} />
+                          <input type="hidden" name="payment_date" value={todayStr} />
+                          <input
+                            name="amount"
+                            type="number"
+                            min="1"
+                            step="1"
+                            required
+                            defaultValue={row.balanceDue > 0 ? row.balanceDue : row.monthly_fee}
+                            className="w-24 px-2 py-1 border border-slate-300 rounded-lg text-xs font-mono text-right text-slate-900"
+                          />
+                          <select
+                            name="paymentMethod"
+                            required
+                            className="px-2 py-1 border border-slate-300 rounded-lg text-xs text-slate-900 bg-white"
                           >
-                            <input type="hidden" name="animalId" value={row.id} />
-                            <input type="hidden" name="payment_date" value={todayStr} />
-                            <input
-                              name="amount"
-                              type="number"
-                              min="1"
-                              step="1"
-                              required
-                              defaultValue={row.balanceDue}
-                              className="w-24 px-2 py-1 border border-slate-300 rounded-lg text-xs font-mono text-right text-slate-900"
-                            />
-                            <select
-                              name="paymentMethod"
-                              required
-                              className="px-2 py-1 border border-slate-300 rounded-lg text-xs text-slate-900 bg-white"
-                            >
-                              <option value="Cash">Cash</option>
-                              <option value="Online Bank Transfer">Online Bank Transfer</option>
-                              <option value="JazzCash">JazzCash</option>
-                            </select>
-                            <button
-                              type="submit"
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold transition"
-                            >
-                              + Pay
-                            </button>
-                          </form>
-                        )}
+                            <option value="Cash">Cash</option>
+                            <option value="Online Bank Transfer">Online Bank Transfer</option>
+                            <option value="JazzCash">JazzCash</option>
+                          </select>
+                          <button
+                            type="submit"
+                            className={`px-2.5 py-1 text-white rounded-lg text-xs font-semibold transition ${
+                              row.balanceDue > 0
+                                ? 'bg-emerald-600 hover:bg-emerald-700'
+                                : 'bg-indigo-600 hover:bg-indigo-700'
+                            }`}
+                          >
+                            {row.balanceDue > 0 ? '+ Pay' : '+ Advance'}
+                          </button>
+                        </form>
                       </div>
                     </td>
                   </tr>
