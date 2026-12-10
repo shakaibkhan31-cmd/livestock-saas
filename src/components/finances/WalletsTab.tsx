@@ -79,8 +79,8 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
 
   const filteredGlobalTxns = musharakahOnly ? [] : globalTxns
   const filteredAnimalLogs = musharakahOnly
-  ? animalFinLogs.filter((f: any) => f.musharakah_tag === 'Musharakah')
-  : animalFinLogs
+    ? animalFinLogs.filter((f: any) => f.musharakah_tag === 'Musharakah')
+    : animalFinLogs
 
   const walletByType: Partial<Record<WalletType, (typeof wallets)[number]>> = {}
   const walletById: Record<string, (typeof wallets)[number]> = {}
@@ -275,18 +275,25 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
     }
   })
 
-  const totalNonFeedExpense = activeLedgerItems
+  // Shared/farm-level non-feed expenses only (direct per-animal expenses stay in that animal's cost)
+  const totalNonFeedExpense = filteredGlobalTxns
     .filter(
-      t =>
-        t.type === 'Expense' &&
+      (t: any) =>
+        !isVoidText(t.description) &&
+        t.type !== 'Income' &&
         !isFeedCategory(t.category) &&
         !isOverheadShareCategory(t.category)
     )
-    .reduce((acc, t) => acc + t.amount, 0)
+    .reduce((acc: number, t: any) => acc + (Number(t.amount) || 0), 0)
 
-  const alreadyAllocatedNonFeedExpense = activeLedgerItems
-    .filter(t => t.type === 'Expense' && isOverheadShareCategory(t.category))
-    .reduce((acc, t) => acc + t.amount, 0)
+  const alreadyAllocatedNonFeedExpense = filteredAnimalLogs
+    .filter(
+      (f: any) =>
+        !isVoidText(f.notes) &&
+        f.entry_type !== 'Revenue' &&
+        isOverheadShareCategory(f.category)
+    )
+    .reduce((acc: number, f: any) => acc + (Number(f.amount) || 0), 0)
 
   const pendingNonFeedAllocationPool = Math.max(
     0,
@@ -548,9 +555,7 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
       const txnSp = extractSpeciesFromTxn(t)
       if (!isSharedPool && txnSp !== targetSpecies && txnSp !== 'Shared (All Species)') return
       const amt = Number(t.amount) || 0
-      if (isOverheadShareCategory(t.category)) {
-        speciesAllocatedOverhead += amt
-      } else if (!isFeedCategory(t.category)) {
+      if (!isFeedCategory(t.category) && !isOverheadShareCategory(t.category)) {
         speciesNonFeedExpense += amt
       }
     })
@@ -566,8 +571,6 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
       const amt = Number(f.amount) || 0
       if (isOverheadShareCategory(f.category)) {
         speciesAllocatedOverhead += amt
-      } else if (!isFeedCategory(f.category)) {
-        speciesNonFeedExpense += amt
       }
     })
 
@@ -577,9 +580,7 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
       if (isVoidText(t.description)) return
       if (t.type === 'Income') return
       const amt = Number(t.amount) || 0
-      if (isOverheadShareCategory(t.category)) {
-        overallAllocatedOverhead += amt
-      } else if (!isFeedCategory(t.category)) {
+      if (!isFeedCategory(t.category) && !isOverheadShareCategory(t.category)) {
         overallNonFeedExpense += amt
       }
     })
@@ -589,8 +590,6 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
       const amt = Number(f.amount) || 0
       if (isOverheadShareCategory(f.category)) {
         overallAllocatedOverhead += amt
-      } else if (!isFeedCategory(f.category)) {
-        overallNonFeedExpense += amt
       }
     })
 
@@ -1132,7 +1131,7 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
               <strong className="font-mono text-rose-700">
                 Rs. {pendingNonFeedAllocationPool.toLocaleString()}
               </strong>{' '}
-              (Non-feed total:{' '}
+              (Shared non-feed total:{' '}
               <span className="font-mono">Rs. {totalNonFeedExpense.toLocaleString()}</span> −
               Already allocated:{' '}
               <span className="font-mono">Rs. {alreadyAllocatedNonFeedExpense.toLocaleString()}</span>
