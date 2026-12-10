@@ -201,7 +201,6 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
     : paymentDateForCalc
   const daysBoarded = Math.max(1, daysBetweenDateStrings(acqStr, paymentDateForCalc, 1))
   const billedMonths = Math.max(1, Math.ceil(daysBoarded / 30))
-  const nextBillingDate = addDaysToDateString(acqStr, billedMonths * 30)
 
   const logsTillThisPayment = (animalLogs || []).filter((f: any) => {
     if (isVoidText(f.notes)) return false
@@ -221,6 +220,11 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   const balanceDueAfter = Math.max(0, totalBilled - totalPaid)
   const paymentAmount = Number(payment.amount) || 0
   const balanceAmount = balanceDueAfter + paymentAmount
+
+  // Shift next due date forward when advance 30-day blocks are covered by totalPaid
+  const paidMonths = rate > 0 ? Math.floor(totalPaid / rate) : 0
+  const coveredMonths = Math.max(billedMonths, paidMonths)
+  const nextBillingDate = addDaysToDateString(acqStr, coveredMonths * 30)
 
   // 4) Receipt No. (with transaction_date sort index + 1 fallback) + Method (with 'Cash' fallback)
   const notes = String(payment.notes || '')
@@ -322,19 +326,19 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
 
       <div className="receipt-shell max-w-[800px] mx-auto overflow-hidden">
         {/* Action buttons */}
-<div
-  className="no-print"
-  style={{ width: '100%', margin: '0 0 12px', display: 'flex', flexWrap: 'wrap', gap: 8 }}
->
-  <PrintButton />
-  <WhatsAppPdfButton
-    waNumber={waNumber}
-    clientName={clientName}
-    farmName={(farm as any).farm_name || 'Baa Baa Shed'}
-    amountFormatted={fmt(paymentAmount)}
-    receiptNo={receiptNo}
-  />
-</div>
+        <div
+          className="no-print"
+          style={{ width: '100%', margin: '0 0 12px', display: 'flex', flexWrap: 'wrap', gap: 8 }}
+        >
+          <PrintButton />
+          <WhatsAppPdfButton
+            waNumber={waNumber}
+            clientName={clientName}
+            farmName={(farm as any).farm_name || 'Baa Baa Shed'}
+            amountFormatted={fmt(paymentAmount)}
+            receiptNo={receiptNo}
+          />
+        </div>
 
         <div className="receipt-wrap max-w-[800px] mx-auto overflow-hidden">
           <div
