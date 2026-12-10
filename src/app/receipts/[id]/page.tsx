@@ -8,6 +8,7 @@ import { daysBetweenDateStrings } from '@/utils/breakeven'
 import { addDaysToDateString, isVoidText } from '@/utils/financesHelpers'
 import PrintButton from './PrintButton'
 import WhatsAppPdfButton from './WhatsAppPdfButton'
+import DownloadJpegButton from './DownloadJpegButton'
 
 const brandFont = Gochi_Hand({ weight: '400', subsets: ['latin'] })
 const bodyFont = Poppins({ weight: ['400', '500', '600', '700'], subsets: ['latin'] })
@@ -331,6 +332,9 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
           style={{ width: '100%', margin: '0 0 12px', display: 'flex', flexWrap: 'wrap', gap: 8 }}
         >
           <PrintButton />
+          <DownloadJpegButton
+            fileName={`Baa-Baa-Shed-Receipt-${receiptNo}-${clientName.replace(/\s+/g, '_')}.jpg`}
+          />
           <WhatsAppPdfButton
             waNumber={waNumber}
             clientName={clientName}
