@@ -300,11 +300,11 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
     Math.round(totalNonFeedExpense - alreadyAllocatedNonFeedExpense)
   )
 
-  const defaultGoatSelfAnimals = selfAnimals.filter(
+  const defaultGoatActiveAnimals = activeFarmLivestock.filter(
     a => normalizeText(a.species || 'Goat') === 'goat'
   )
   const previewWeightedAnimals = computeWeightedAnimalsForPool(
-    defaultGoatSelfAnimals,
+    defaultGoatActiveAnimals,
     latestWeightByAnimal,
     todayStr
   )
@@ -617,16 +617,16 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
       )
     }
 
-    const matchingSelfAnimals = (liveLivestock || []).filter(a => {
-      if (!isActiveStatus(a.status) || !isSelfOwnership(a.ownership)) return false
+    const matchingActiveAnimals = (liveLivestock || []).filter(a => {
+      if (!isActiveStatus(a.status)) return false
       if (isSharedPool) return true
       return normalizeText(a.species || 'Goat') === normalizeText(targetSpecies)
     })
 
-    if (matchingSelfAnimals.length === 0) {
+    if (matchingActiveAnimals.length === 0) {
       return redirect(
         `/finances?tab=wallets&error=${encodeURIComponent(
-          `No active farm-owned (Self) ${targetSpecies} animals found.`
+          `No active ${targetSpecies} animals found.`
         )}`
       )
     }
@@ -639,7 +639,7 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
     })
 
     const weightedAnimals = computeWeightedAnimalsForPool(
-      matchingSelfAnimals,
+      matchingActiveAnimals,
       latestWeights,
       allocationDate
     )
@@ -738,7 +738,7 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
 
     return redirect(
       `/finances?tab=wallets&msg=${encodeURIComponent(
-        `Allocated Rs. ${poolToAllocate.toLocaleString()} (${targetSpecies}) non-feed overhead share across ${insertsToApply.length} Self animal(s).`
+        `Allocated Rs. ${poolToAllocate.toLocaleString()} (${targetSpecies}) non-feed overhead share across ${insertsToApply.length} active animal(s).`
       )}`
     )
   }
@@ -1119,8 +1119,8 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
                 Non-Feed Overhead Pool (Already Allocated Excluded)
               </span>
               <span className="text-xs font-mono text-slate-500">
-                Goat Self Preview: <strong>{previewWeightedAnimals.length}</strong> animals •
-                Total Weightage: <strong>{previewTotalWeight.toFixed(1)}</strong>
+                Goat Active Preview (Self + Palai): <strong>{previewWeightedAnimals.length}</strong>{' '}
+                animals • Total Weightage: <strong>{previewTotalWeight.toFixed(1)}</strong>
               </span>
             </div>
             <h2 className="text-base font-bold text-slate-900">
@@ -1200,7 +1200,7 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
             </div>
             <button
               type="submit"
-              disabled={selfAnimals.length === 0 || pendingNonFeedAllocationPool <= 0}
+              disabled={activeFarmLivestock.length === 0 || pendingNonFeedAllocationPool <= 0}
               className="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 text-white font-bold rounded-lg text-xs shadow-xs transition"
             >
               ⚖️ Allocate Non-Feed Share
