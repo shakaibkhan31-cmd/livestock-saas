@@ -468,6 +468,25 @@ export default async function PalaiStockTab({
       )
     }
 
+    // Prevent accidental duplicate payment within 30 seconds for the same animal, amount, and date
+    const thirtySecondsAgoIso = new Date(Date.now() - 30 * 1000).toISOString()
+    const { data: recentDuplicate } = await supabaseClient
+      .from('animal_financial_logs')
+      .select('id')
+      .eq('farm_id', farmId)
+      .eq('animal_id', animalId)
+      .eq('entry_type', 'Revenue')
+      .eq('category', 'Palai Boarding Fee')
+      .eq('amount', amount)
+      .eq('transaction_date', paymentDate)
+      .gte('created_at', thirtySecondsAgoIso)
+      .limit(1)
+      .maybeSingle()
+
+    if (recentDuplicate) {
+      return redirect(`/receipts/${recentDuplicate.id}`)
+    }
+
     // Receipt No. = notes me se sab se bara Receipt: XXXX + 1
     // Manual receipts 0027 tak ja chuki hain, is liye kam se kam 0027 se shuru karo
     const { data: existingReceiptRows } = await supabaseClient
