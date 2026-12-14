@@ -23,6 +23,10 @@ function isVoidText(val?: string | null): boolean {
   return upper.startsWith('[VOID]') || upper.startsWith('VOID:')
 }
 
+function isAutoBillText(val?: string | null): boolean {
+  return String(val || '').trim().startsWith('Auto-Bill')
+}
+
 function getSpeciesEmoji(species?: string | null): string {
   const s = (species || '').toLowerCase().trim()
   if (s.includes('chicken') || s.includes('poultry') || s.includes('hen') || s.includes('rooster')) return '🐔'
@@ -331,7 +335,7 @@ export default async function AnimalDetailPage({
 
     if (error) return redirect(`/animals/${id}?error=${encodeURIComponent(error.message)}`)
 
-    if (!isVoidText(notes) && parsedAmount > 0 && inserted?.id) {
+    if (!isVoidText(notes) && !isAutoBillText(notes) && parsedAmount > 0 && inserted?.id) {
       try {
         await applyLedgerEntryToOperatingCash({
           supabase: supabaseClient,
@@ -429,7 +433,7 @@ export default async function AnimalDetailPage({
   const initialWeight = weightLogs && weightLogs.length > 0 ? Number(weightLogs[weightLogs.length - 1].weight_kg) : null
   const netGain = latestWeight !== null && initialWeight !== null ? (latestWeight - initialWeight).toFixed(1) : null
 
-  // Admin-only financial calculations
+  // Admin-only financial calculations (exclude VOID and Auto-Bill receivable rows from actual cash inflow)
   const activeFinancialLogs = isAdmin ? (financialLogs || []).filter(f => !isVoidText(f.notes)) : []
   const purchaseCost = isAdmin ? Number(animal.cost_basis || 0) : 0
   const loggedExpenses = isAdmin
@@ -439,7 +443,7 @@ export default async function AnimalDetailPage({
     : 0
   const loggedRevenue = isAdmin
     ? activeFinancialLogs
-        .filter(f => f.entry_type === 'Revenue')
+        .filter(f => f.entry_type === 'Revenue' && !isAutoBillText(f.notes))
         .reduce((sum, f) => sum + Number(f.amount || 0), 0)
     : 0
 
@@ -543,11 +547,18 @@ export default async function AnimalDetailPage({
 
     ;(financialLogs || []).forEach(f => {
       const voidFlag = isVoidText(f.notes)
+      const autoBillFlag = isAutoBillText(f.notes)
       timelineEvents.push({
         date: String(f.transaction_date).split('T')[0],
-        title: `${voidFlag ? '[VOID] ' : ''}${f.entry_type}: Rs. ${Number(f.amount).toLocaleString()}`,
+        title: `${voidFlag ? '[VOID] ' : autoBillFlag ? '[BILLED] ' : ''}${f.entry_type}: Rs. ${Number(f.amount).toLocaleString()}`,
         subtitle: f.category,
-        badgeColor: voidFlag ? 'bg-slate-400' : f.entry_type === 'Revenue' ? 'bg-emerald-600' : 'bg-rose-600',
+        badgeColor: voidFlag
+          ? 'bg-slate-400'
+          : autoBillFlag
+          ? 'bg-amber-500'
+          : f.entry_type === 'Revenue'
+          ? 'bg-emerald-600'
+          : 'bg-rose-600',
       })
     })
 
@@ -1383,7 +1394,7 @@ export default async function AnimalDetailPage({
                 <div className="px-6 py-4 border-b border-slate-100 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div>
                     <h3 className="font-bold text-sm">Automated Financial Ledger &amp; P&amp;L</h3>
-                    <p className="text-[11px] text-slate-400">Track per-animal expenses, Palai fees &amp; real-time profitability (VOID excluded from totals)</p>
+                    <p className="text-[11px] text-slate-400">Track per-animal expenses, Palai fees &amp; real-time profitability (VOID &amp; unpaid Auto-Bills excluded from cash inflow)</p>
                   </div>
                   <div className="flex items-center gap-3 text-xs font-mono">
                     <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-rose-300">
@@ -1486,15 +1497,27 @@ export default async function AnimalDetailPage({
                       {financialLogs && financialLogs.length > 0 ? (
                         financialLogs.map((fin) => {
                           const isVoid = isVoidText(fin.notes)
+                          const isAutoBill = isAutoBillText(fin.notes)
                           return (
-                            <tr key={fin.id} className={isVoid ? 'bg-slate-50/80 opacity-65' : 'hover:bg-slate-50 transition-colors'}>
+                            <tr
+                              key={fin.id}
+                              className={
+                                isVoid
+                                  ? 'bg-slate-50/80 opacity-65'
+                                  : isAutoBill
+                                  ? 'bg-amber-50/40'
+                                  : 'hover:bg-slate-50 transition-colors'
+                              }
+                            >
                               <td className="px-6 py-3.5 text-xs font-mono text-slate-700">
                                 {formatDateDDMMYYYY(fin.transaction_date)}
                               </td>
                               <td className="px-6 py-3.5">
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span className={`inline-flex items-center px-2.5 py-0.5 text-[11px] font-semibold rounded-full ${
-                                    fin.entry_type === 'Revenue'
+                                    isAutoBill
+                                      ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                      : fin.entry_type === 'Revenue'
                                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                       : 'bg-rose-50 text-rose-700 border border-rose-200'
                                   }`}>
@@ -1505,16 +1528,25 @@ export default async function AnimalDetailPage({
                                       VOID
                                     </span>
                                   )}
+                                  {isAutoBill && !isVoid && (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                      BILLED (NOT CASH)
+                                    </span>
+                                  )}
                                 </div>
                               </td>
                               <td className={`px-6 py-3.5 text-xs font-bold font-mono ${
                                 isVoid
                                   ? 'line-through text-slate-400'
+                                  : isAutoBill
+                                  ? 'text-amber-700'
                                   : fin.entry_type === 'Revenue'
                                   ? 'text-emerald-700'
                                   : 'text-rose-700'
                               }`}>
-                                {fin.entry_type === 'Revenue' ? '+' : '-'} Rs. {Number(fin.amount).toLocaleString()}
+                                {isAutoBill
+                                  ? `Rs. ${Number(fin.amount).toLocaleString()}`
+                                  : `${fin.entry_type === 'Revenue' ? '+' : '-'} Rs. ${Number(fin.amount).toLocaleString()}`}
                               </td>
                               <td className="px-6 py-3.5 text-xs text-slate-500">{fin.notes || '—'}</td>
                               <td className="px-6 py-3.5 text-right">
