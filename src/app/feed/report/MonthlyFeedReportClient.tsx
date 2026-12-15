@@ -48,13 +48,29 @@ const SPECIES_OPTIONS = [
   'Shared (All Species)',
 ]
 
+function normalizeDateOnly(input?: string | null): string {
+  if (!input) return ''
+  const raw = String(input).trim()
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+    return raw.slice(0, 10)
+  }
+  const d = new Date(raw)
+  if (isNaN(d.getTime())) return ''
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d)
+}
+
 function isWriteOffLog(notes?: string | null): boolean {
   return String(notes || '').trim().toLowerCase().startsWith('write-off:')
 }
 
 function formatDateDDMMYYYY(dateInput?: string | null): string {
   if (!dateInput) return 'N/A'
-  const datePart = String(dateInput).split('T')[0]
+  const datePart = normalizeDateOnly(dateInput) || String(dateInput).split('T')[0]
   const parts = datePart.split('-')
   if (parts.length === 3) {
     return `${parts[2]}/${parts[1]}/${parts[0]}`
@@ -91,6 +107,31 @@ function getMonthBounds(ym: string): {
     monthEnd: `${year}-${mm}-${dd}`,
     daysInMonth: lastDay,
   }
+}
+
+function isAnimalActiveInMonth(
+  animal: AnimalRow,
+  monthStart: string,
+  monthEnd: string,
+  targetSpeciesFilter: string
+): boolean {
+  const filterNorm = targetSpeciesFilter.trim().toLowerCase()
+  const animalSpeciesNorm = String(animal.species || 'goat').trim().toLowerCase()
+
+  if (filterNorm !== 'all' && filterNorm !== 'shared (all species)') {
+    if (animalSpeciesNorm !== filterNorm) return false
+  }
+
+  const acq = normalizeDateOnly(animal.acquisition_date)
+  if (acq && acq > monthEnd) return false
+
+  const statusNorm = String(animal.status || 'Active').trim().toLowerCase()
+  if (statusNorm !== 'active') {
+    const exitDate = normalizeDateOnly(animal.status_date)
+    if (!exitDate || exitDate < monthStart) return false
+  }
+
+  return true
 }
 
 export default function MonthlyFeedReportClient({
@@ -130,31 +171,18 @@ export default function MonthlyFeedReportClient({
 
   // Filter logs by species
   const speciesLogs = useMemo(() => {
+    const filterNorm = selectedSpecies.trim().toLowerCase()
     return allFeedLogs.filter(log => {
-      if (selectedSpecies === 'All') return true
-      return (log.target_species || 'Goat').trim() === selectedSpecies
+      if (filterNorm === 'all') return true
+      return String(log.target_species || 'Goat').trim().toLowerCase() === filterNorm
     })
   }, [allFeedLogs, selectedSpecies])
 
-  // Active animals during the selected month (acquired on/before monthEnd, and not exited before monthStart)
+  // Active animals during the selected month
   const activeHeadCountInMonth = useMemo(() => {
-    return allAnimals.filter(a => {
-      if (
-        selectedSpecies !== 'All' &&
-        selectedSpecies !== 'Shared (All Species)' &&
-        (a.species || '').trim() !== selectedSpecies
-      ) {
-        return false
-      }
-      const acq = a.acquisition_date ? String(a.acquisition_date).split('T')[0] : ''
-      if (acq && acq > monthEnd) return false
-
-      if (a.status && a.status !== 'Active' && a.status_date) {
-        const exitDate = String(a.status_date).split('T')[0]
-        if (exitDate < monthStart) return false
-      }
-      return true
-    }).length
+    return allAnimals.filter(a =>
+      isAnimalActiveInMonth(a, monthStart, monthEnd, selectedSpecies)
+    ).length
   }, [allAnimals, selectedSpecies, monthStart, monthEnd])
 
   // Item-wise Opening, Purchased, Consumed, Write-Off, Closing
@@ -180,8 +208,8 @@ export default function MonthlyFeedReportClient({
     speciesLogs.forEach(log => {
       const sp = String(log.target_species || 'Goat').trim()
       const ft = String(log.feed_type || 'General Feed').trim()
-      const key = `${sp}__${ft}`
-      const dateStr = String(log.log_date || '').split('T')[0]
+      const key = `${sp.toLowerCase()}__${ft.toLowerCase()}`
+      const dateStr = normalizeDateOnly(log.log_date)
       if (!dateStr) return
 
       if (!map[key]) {
@@ -232,13 +260,15 @@ export default function MonthlyFeedReportClient({
       }
     })
 
-    const list = Object.values(map)
+    return Object.values(map)
       .map(row => {
         const openingKg = Number(row.openingKg.toFixed(2))
         const purchasedKg = Number(row.purchasedKg.toFixed(2))
         const consumedKg = Number(row.consumedKg.toFixed(2))
         const writeOffKg = Number(row.writeOffKg.toFixed(2))
-        const closingKg = Number((openingKg + purchasedKg - consumedKg - writeOffKg).toFixed(2))
+        const closingKg = Number(
+          (openingKg + purchasedKg - consumedKg - writeOffKg).toFixed(2)
+        )
         const avgRate =
           row.purchasedKg > 0
             ? row.purchasedCost / row.purchasedKg
@@ -265,8 +295,6 @@ export default function MonthlyFeedReportClient({
           Math.abs(r.closingKg) > 0.001
       )
       .sort((a, b) => b.consumedCost - a.consumedCost || b.consumedKg - a.consumedKg)
-
-    return list
   }, [speciesLogs, monthStart, monthEnd])
 
   // Monthly Totals
@@ -301,8 +329,8 @@ export default function MonthlyFeedReportClient({
     let allocatedCost = 0
     let pendingCost = 0
     speciesLogs.forEach(log => {
-      const dateStr = String(log.log_date || '').split('T')[0]
-      if (dateStr < monthStart || dateStr > monthEnd) return
+      const dateStr = normalizeDateOnly(log.log_date)
+      if (!dateStr || dateStr < monthStart || dateStr > monthEnd) return
       if (log.entry_type !== 'Consumption') return
       if (isWriteOffLog(log.notes)) return
       const c = Number(log.total_cost) || 0
@@ -315,7 +343,7 @@ export default function MonthlyFeedReportClient({
     return { allocatedCost, pendingCost }
   }, [speciesLogs, monthStart, monthEnd])
 
-  // Species-wise breakdown (useful when All Species is selected)
+  // Species-wise breakdown
   const speciesSummaryRows = useMemo(() => {
     const map: Record<
       string,
@@ -331,23 +359,17 @@ export default function MonthlyFeedReportClient({
     > = {}
 
     speciesLogs.forEach(log => {
-      const dateStr = String(log.log_date || '').split('T')[0]
-      if (dateStr < monthStart || dateStr > monthEnd) return
+      const dateStr = normalizeDateOnly(log.log_date)
+      if (!dateStr || dateStr < monthStart || dateStr > monthEnd) return
       const sp = String(log.target_species || 'Goat').trim()
-      if (!map[sp]) {
-        const heads = allAnimals.filter(a => {
-          if (sp === 'Shared (All Species)') return true
-          if ((a.species || '').trim() !== sp) return false
-          const acq = a.acquisition_date ? String(a.acquisition_date).split('T')[0] : ''
-          if (acq && acq > monthEnd) return false
-          if (a.status && a.status !== 'Active' && a.status_date) {
-            const exitDate = String(a.status_date).split('T')[0]
-            if (exitDate < monthStart) return false
-          }
-          return true
-        }).length
+      const spKey = sp.toLowerCase()
 
-        map[sp] = {
+      if (!map[spKey]) {
+        const heads = allAnimals.filter(a =>
+          isAnimalActiveInMonth(a, monthStart, monthEnd, sp)
+        ).length
+
+        map[spKey] = {
           species: sp,
           consumedKg: 0,
           consumedCost: 0,
@@ -364,13 +386,13 @@ export default function MonthlyFeedReportClient({
       const isWriteOff = !isPurchase && isWriteOffLog(log.notes)
 
       if (isPurchase) {
-        map[sp].purchasedCost += cost
+        map[spKey].purchasedCost += cost
       } else if (isWriteOff) {
-        map[sp].writeOffKg += qty
-        map[sp].writeOffCost += cost
+        map[spKey].writeOffKg += qty
+        map[spKey].writeOffCost += cost
       } else {
-        map[sp].consumedKg += qty
-        map[sp].consumedCost += cost
+        map[spKey].consumedKg += qty
+        map[spKey].consumedCost += cost
       }
     })
 
@@ -381,11 +403,13 @@ export default function MonthlyFeedReportClient({
   const monthlyOutflowLogs = useMemo(() => {
     return speciesLogs
       .filter(log => {
-        const dateStr = String(log.log_date || '').split('T')[0]
-        if (dateStr < monthStart || dateStr > monthEnd) return false
+        const dateStr = normalizeDateOnly(log.log_date)
+        if (!dateStr || dateStr < monthStart || dateStr > monthEnd) return false
         return log.entry_type === 'Consumption'
       })
-      .sort((a, b) => String(b.log_date || '').localeCompare(String(a.log_date || '')))
+      .sort((a, b) =>
+        normalizeDateOnly(b.log_date).localeCompare(normalizeDateOnly(a.log_date))
+      )
   }, [speciesLogs, monthStart, monthEnd])
 
   const dailyAvgKg = effectiveDaysElapsed > 0 ? totals.consumedKg / effectiveDaysElapsed : 0
@@ -407,10 +431,17 @@ export default function MonthlyFeedReportClient({
 
     const lines: string[] = []
     lines.push([`${farmName} - Monthly Feed Consumption Report`].map(escapeCell).join(','))
-    lines.push([`Period: ${formatMonthLabel(selectedMonth)}`, `Species: ${selectedSpecies}`, `Generated: ${formatDateDDMMYYYY(todayStr)}`].map(escapeCell).join(','))
+    lines.push(
+      [
+        `Period: ${formatMonthLabel(selectedMonth)}`,
+        `Species: ${selectedSpecies}`,
+        `Generated: ${formatDateDDMMYYYY(todayStr)}`,
+      ]
+        .map(escapeCell)
+        .join(',')
+    )
     lines.push('')
 
-    // Executive Summary
     lines.push('EXECUTIVE SUMMARY')
     lines.push(['Metric', 'Value'].join(','))
     lines.push(['Total Feed Consumed (kg)', totals.consumedKg.toFixed(2)].join(','))
@@ -428,7 +459,6 @@ export default function MonthlyFeedReportClient({
     lines.push(['Pending Split Consumption Cost (PKR)', Math.round(allocationStats.pendingCost)].join(','))
     lines.push('')
 
-    // Item-wise Table
     lines.push('ITEM-WISE STOCK & CONSUMPTION BREAKDOWN')
     lines.push(
       [
@@ -449,7 +479,9 @@ export default function MonthlyFeedReportClient({
 
     itemRows.forEach(r => {
       const sharePct =
-        totals.consumedCost > 0 ? ((r.consumedCost / totals.consumedCost) * 100).toFixed(1) : '0.0'
+        totals.consumedCost > 0
+          ? ((r.consumedCost / totals.consumedCost) * 100).toFixed(1)
+          : '0.0'
       lines.push(
         [
           r.feedType,
@@ -490,10 +522,18 @@ export default function MonthlyFeedReportClient({
     )
     lines.push('')
 
-    // Daily Consumption & Write-off Logs
     lines.push('MONTHLY CONSUMPTION & WRITE-OFF LOGS')
     lines.push(
-      ['Date', 'Feed Item', 'Species', 'Category', 'Quantity (kg)', 'Cost (PKR)', 'Split Status', 'Notes'].join(',')
+      [
+        'Date',
+        'Feed Item',
+        'Species',
+        'Category',
+        'Quantity (kg)',
+        'Cost (PKR)',
+        'Split Status',
+        'Notes',
+      ].join(',')
     )
 
     monthlyOutflowLogs.forEach(log => {
@@ -521,7 +561,9 @@ export default function MonthlyFeedReportClient({
     link.href = url
     link.setAttribute(
       'download',
-      `monthly-feed-report-${selectedMonth}-${selectedSpecies.toLowerCase().replace(/\s+/g, '-')}.csv`
+      `monthly-feed-report-${selectedMonth}-${selectedSpecies
+        .toLowerCase()
+        .replace(/\s+/g, '-')}.csv`
     )
     document.body.appendChild(link)
     link.click()
@@ -547,7 +589,8 @@ export default function MonthlyFeedReportClient({
               Monthly Feed Consumption Report — {formatMonthLabel(selectedMonth)}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Species: <strong className="text-slate-700">{selectedSpecies}</strong> • Write-offs separated from animal feed consumption for accurate FCR &amp; per-head cost
+              Species: <strong className="text-slate-700">{selectedSpecies}</strong> • Write-offs
+              separated from animal feed consumption for accurate FCR &amp; per-head cost
             </p>
           </div>
 
@@ -614,8 +657,9 @@ export default function MonthlyFeedReportClient({
 
           <div className="flex items-center gap-3 text-xs text-slate-500">
             <span>
-              Period: <strong className="font-mono text-slate-800">{formatDateDDMMYYYY(monthStart)}</strong> to{' '}
-              <strong className="font-mono text-slate-800">{formatDateDDMMYYYY(monthEnd)}</strong>
+              Period:{' '}
+              <strong className="font-mono text-slate-800">{formatDateDDMMYYYY(monthStart)}</strong>{' '}
+              to <strong className="font-mono text-slate-800">{formatDateDDMMYYYY(monthEnd)}</strong>
             </span>
           </div>
         </div>
@@ -825,7 +869,7 @@ export default function MonthlyFeedReportClient({
           </div>
         </div>
 
-        {/* Species-Wise Summary (Shown when All Species is selected & >1 species exists) */}
+        {/* Species-Wise Summary */}
         {selectedSpecies === 'All' && speciesSummaryRows.length > 0 && (
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50">

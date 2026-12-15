@@ -38,7 +38,10 @@ export default async function MonthlyFeedReportPage({
   if (!user) return redirect('/login')
   if (!farm) return redirect('/onboarding')
   if (role !== 'admin') {
-    return redirect('/feed?error=' + encodeURIComponent('Unauthorized: Monthly Feed Report is restricted to Admin.'))
+    return redirect(
+      '/feed?error=' +
+        encodeURIComponent('Unauthorized: Monthly Feed Report is restricted to Admin.')
+    )
   }
 
   const params = await searchParams
@@ -57,7 +60,9 @@ export default async function MonthlyFeedReportPage({
   const [{ data: feedLogs }, { data: animals }] = await Promise.all([
     supabase
       .from('feed_logs')
-      .select('id, target_species, entry_type, feed_type, quantity_kg, total_cost, log_date, notes, is_allocated')
+      .select(
+        'id, target_species, entry_type, feed_type, quantity_kg, total_cost, log_date, notes, is_allocated'
+      )
       .eq('farm_id', farm.id)
       .order('log_date', { ascending: true }),
     supabase
