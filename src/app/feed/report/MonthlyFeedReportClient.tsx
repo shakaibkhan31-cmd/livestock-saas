@@ -22,7 +22,7 @@ type AnimalRow = {
   species: string
   status?: string | null
   acquisition_date?: string | null
-  status_date?: string | null
+  exit_date?: string | null
 }
 
 interface MonthlyFeedReportClientProps {
@@ -32,6 +32,7 @@ interface MonthlyFeedReportClientProps {
   initialSpecies: string
   allFeedLogs: FeedLogRow[]
   allAnimals: AnimalRow[]
+  animalsErrorMessage?: string
 }
 
 const SPECIES_OPTIONS = [
@@ -127,7 +128,7 @@ function isAnimalActiveInMonth(
 
   const statusNorm = String(animal.status || 'Active').trim().toLowerCase()
   if (statusNorm !== 'active') {
-    const exitDate = normalizeDateOnly(animal.status_date)
+    const exitDate = normalizeDateOnly(animal.exit_date)
     if (!exitDate || exitDate < monthStart) return false
   }
 
@@ -141,6 +142,7 @@ export default function MonthlyFeedReportClient({
   initialSpecies,
   allFeedLogs,
   allAnimals,
+  animalsErrorMessage = '',
 }: MonthlyFeedReportClientProps) {
   const router = useRouter()
   const [selectedMonth, setSelectedMonth] = useState(initialMonth)
@@ -574,6 +576,15 @@ export default function MonthlyFeedReportClient({
   return (
     <div className="min-h-screen bg-slate-50 py-7 px-4 sm:px-6 lg:px-8 print:bg-white print:py-2 print:px-0">
       <div className="max-w-7xl mx-auto space-y-6">
+        {(animalsErrorMessage || allAnimals.length === 0) && (
+          <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl p-4 text-xs">
+            <strong>Livestock Master Notice:</strong>{' '}
+            {animalsErrorMessage
+              ? `Could not load livestock_master rows (${animalsErrorMessage}). Check Supabase RLS policies.`
+              : '0 rows returned from livestock_master for this farm. Verify animals exist in livestock_master and match the active farm.'}
+          </div>
+        )}
+
         {/* Top Header & Actions */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:border-slate-300 print:shadow-none">
           <div>

@@ -57,7 +57,7 @@ export default async function MonthlyFeedReportPage({
 
   const supabase = await createClient()
 
-  const [{ data: feedLogs }, { data: animals }] = await Promise.all([
+  const [{ data: feedLogs }, { data: animals, error: animalsError }] = await Promise.all([
     supabase
       .from('feed_logs')
       .select(
@@ -67,9 +67,13 @@ export default async function MonthlyFeedReportPage({
       .order('log_date', { ascending: true }),
     supabase
       .from('livestock_master')
-      .select('id, tag_id, species, status, acquisition_date, status_date')
+      .select('id, tag_id, species, status, acquisition_date, exit_date')
       .eq('farm_id', farm.id),
   ])
+
+  if (animalsError) {
+    console.error('[MonthlyFeedReportPage] livestock_master query error:', animalsError.message)
+  }
 
   return (
     <MonthlyFeedReportClient
@@ -79,6 +83,7 @@ export default async function MonthlyFeedReportPage({
       initialSpecies={selectedSpecies}
       allFeedLogs={feedLogs || []}
       allAnimals={animals || []}
+      animalsErrorMessage={animalsError?.message || ''}
     />
   )
 }
