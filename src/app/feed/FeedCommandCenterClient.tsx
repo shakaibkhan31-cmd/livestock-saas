@@ -619,14 +619,14 @@ export default function FeedCommandCenterClient({
               )}
               <div className="flex flex-wrap items-center gap-2 pt-2">
                 {toast.type === 'success' && isAdmin && (
-  <a
-    href="#feed-ledger-section"
-    onClick={() => setToast(null)}
-    className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] transition"
-  >
-    View Ledger
-  </a>
-)}
+                  <a
+                    href="#feed-ledger-section"
+                    onClick={() => setToast(null)}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] transition"
+                  >
+                    View Ledger
+                  </a>
+                )}
                 {toast.undo && isAdmin && (
                   <form action={restoreFeedLogAction} onSubmit={() => setRestoringUndo(true)}>
                     <input type="hidden" name="undoPayload" value={toast.undo} />
@@ -673,19 +673,27 @@ export default function FeedCommandCenterClient({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {isAdmin && (
-            <a
-              href="#purchase-panel"
-              className="inline-flex items-center justify-center px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-xs transition text-xs"
-            >
-              + New Purchase
-            </a>
+              <a
+                href="#purchase-panel"
+                className="inline-flex items-center justify-center px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow-xs transition text-xs"
+              >
+                + New Purchase
+              </a>
             )}
             <a
-  href="#adjustment-panel"
-  className="inline-flex items-center justify-center px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl shadow-xs transition text-xs"
->
-  Stock Write-off
-</a>
+              href="#adjustment-panel"
+              className="inline-flex items-center justify-center px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl shadow-xs transition text-xs"
+            >
+              Stock Write-off
+            </a>
+            {isAdmin && (
+              <Link
+                href="/feed/report"
+                className="inline-flex items-center justify-center px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-xs transition text-xs"
+              >
+                📊 Monthly Feed Report
+              </Link>
+            )}
             <a
               href="#low-stock-thresholds-section"
               className="inline-flex items-center justify-center px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold rounded-xl border border-amber-200 transition text-xs"
@@ -711,22 +719,22 @@ export default function FeedCommandCenterClient({
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {isAdmin && (
-  <>
-    <a
-      href="#purchase-panel"
-      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-semibold transition ${
-        hasTodayPurchase
-          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-      }`}
-    >
-      <span>{hasTodayPurchase ? '✓' : '1.'}</span>
-      <span>1. Purchase</span>
-    </a>
+              <>
+                <a
+                  href="#purchase-panel"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-semibold transition ${
+                    hasTodayPurchase
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>{hasTodayPurchase ? '✓' : '1.'}</span>
+                  <span>1. Purchase</span>
+                </a>
 
-    <span className="text-slate-300">→</span>
-  </>
-)}
+                <span className="text-slate-300">→</span>
+              </>
+            )}
 
             <a
               href="#adjustment-panel"
@@ -740,30 +748,30 @@ export default function FeedCommandCenterClient({
               <span>Consumption</span>
             </a>
 
-{isAdmin && (
-  <>
-    <span className="text-slate-300">→</span>
+            {isAdmin && (
+              <>
+                <span className="text-slate-300">→</span>
 
-    <a
-      href="#split-engine-section"
-      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-semibold transition ${
-        filteredUnallocatedPool > 0
-          ? 'bg-amber-50 text-amber-900 border-amber-300 ring-2 ring-amber-400/40'
-          : hasTodaySplit
-          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-      }`}
-    >
-      <span>{filteredUnallocatedPool > 0 ? '!' : hasTodaySplit ? '✓' : '3.'}</span>
-      <span>3. Split</span>
-      {filteredUnallocatedPool > 0 && (
-        <span className="ml-1 px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 text-[10px] font-bold">
-          Action Required
-        </span>
-      )}
-    </a>
-  </>
-)}
+                <a
+                  href="#split-engine-section"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border font-semibold transition ${
+                    filteredUnallocatedPool > 0
+                      ? 'bg-amber-50 text-amber-900 border-amber-300 ring-2 ring-amber-400/40'
+                      : hasTodaySplit
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>{filteredUnallocatedPool > 0 ? '!' : hasTodaySplit ? '✓' : '3.'}</span>
+                  <span>3. Split</span>
+                  {filteredUnallocatedPool > 0 && (
+                    <span className="ml-1 px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 text-[10px] font-bold">
+                      Action Required
+                    </span>
+                  )}
+                </a>
+              </>
+            )}
           </div>
         </div>
 
@@ -823,25 +831,25 @@ export default function FeedCommandCenterClient({
           } gap-3.5`}
         >
           {isAdmin && (
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedEntryType('Purchase')
-              setSelectedAllocFilter('All')
-              setCurrentPage(1)
-              updateUrlQuery({ entryType: 'Purchase', alloc: 'All' })
-              document.getElementById('feed-ledger-section')?.scrollIntoView({ behavior: 'smooth' })
-            }}
-            className="text-left bg-white p-4 rounded-2xl border border-slate-200/90 hover:border-slate-300 shadow-xs transition"
-          >
-            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-              {selectedSpeciesFilter === 'All' ? 'Bulk Spend' : `${selectedSpeciesFilter} Spend`}
-            </p>
-            <p className="text-2xl font-bold text-slate-900 mt-1 font-mono">
-              Rs. {totalPurchasedSpend.toLocaleString()}
-            </p>
-            <p className="text-[11px] text-slate-400 mt-0.5">Click to filter purchase bills</p>
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedEntryType('Purchase')
+                setSelectedAllocFilter('All')
+                setCurrentPage(1)
+                updateUrlQuery({ entryType: 'Purchase', alloc: 'All' })
+                document.getElementById('feed-ledger-section')?.scrollIntoView({ behavior: 'smooth' })
+              }}
+              className="text-left bg-white p-4 rounded-2xl border border-slate-200/90 hover:border-slate-300 shadow-xs transition"
+            >
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                {selectedSpeciesFilter === 'All' ? 'Bulk Spend' : `${selectedSpeciesFilter} Spend`}
+              </p>
+              <p className="text-2xl font-bold text-slate-900 mt-1 font-mono">
+                Rs. {totalPurchasedSpend.toLocaleString()}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">Click to filter purchase bills</p>
+            </button>
           )}
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col justify-between">
             <button
@@ -911,20 +919,20 @@ export default function FeedCommandCenterClient({
               </p>
             </button>
           )}
-{isAdmin && (
-          <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
-            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-              Est. Share / Head
-            </p>
-            <p className="text-2xl font-bold text-indigo-600 mt-1 font-mono">
-              Rs. {estimatedShare.toLocaleString()}
-            </p>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {matchingCount} active{' '}
-              {selectedSpeciesFilter === 'All' ? 'head(s)' : `${selectedSpeciesFilter}(s)`}
-            </p>
-          </div>
-)}
+          {isAdmin && (
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                Est. Share / Head
+              </p>
+              <p className="text-2xl font-bold text-indigo-600 mt-1 font-mono">
+                Rs. {estimatedShare.toLocaleString()}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {matchingCount} active{' '}
+                {selectedSpeciesFilter === 'All' ? 'head(s)' : `${selectedSpeciesFilter}(s)`}
+              </p>
+            </div>
+          )}
           {isAdmin && (
             <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
               <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
@@ -1173,402 +1181,243 @@ export default function FeedCommandCenterClient({
         </div>
 
         {/* Main Workspace: Left Ledger (Admin only) + Right Sticky Action Forms */}
-<div className={`grid grid-cols-1 ${isAdmin ? 'lg:grid-cols-12' : 'lg:grid-cols-1'} gap-6 items-start`}>
-  {/* Left 7 Cols: Admin only Ledger */}
-  {isAdmin && (
-  <div
-    id="feed-ledger-section"
-            className="lg:col-span-7 bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden"
-          >
-            <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/70 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-bold text-slate-900 text-sm">
-                    {selectedSpeciesFilter === 'All'
-                      ? 'Purchase & Stock-Out Ledger'
-                      : `${selectedSpeciesFilter} Feed Ledger`}
-                  </h2>
-                  <p className="text-[11px] text-slate-500">
-                    Page {safePage} of {totalPages} • {totalFilteredCount} matching record(s)
-                  </p>
+        <div className={`grid grid-cols-1 ${isAdmin ? 'lg:grid-cols-12' : 'lg:grid-cols-1'} gap-6 items-start`}>
+          {/* Left 7 Cols: Admin only Ledger */}
+          {isAdmin && (
+            <div
+              id="feed-ledger-section"
+              className="lg:col-span-7 bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden"
+            >
+              <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/70 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-bold text-slate-900 text-sm">
+                      {selectedSpeciesFilter === 'All'
+                        ? 'Purchase & Stock-Out Ledger'
+                        : `${selectedSpeciesFilter} Feed Ledger`}
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Page {safePage} of {totalPages} • {totalFilteredCount} matching record(s)
+                    </p>
+                  </div>
+
+                  {/* Export CSV & Print Buttons */}
+                  <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+                    <button
+                      type="button"
+                      onClick={handleExportCSV}
+                      disabled={filteredAndSortedLogs.length === 0}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 transition"
+                    >
+                      Export CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition"
+                    >
+                      Print
+                    </button>
+                  </div>
                 </div>
 
-                {/* Export CSV & Print Buttons */}
+                {/* Type & Allocation Filter Pills */}
                 <div className="flex flex-wrap items-center gap-1.5 print:hidden">
                   <button
                     type="button"
-                    onClick={handleExportCSV}
-                    disabled={filteredAndSortedLogs.length === 0}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 transition"
+                    onClick={() => {
+                      setSelectedEntryType('All')
+                      setSelectedAllocFilter('All')
+                      setCurrentPage(1)
+                      updateUrlQuery({ entryType: 'All', alloc: 'All' })
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                      selectedEntryType === 'All' && selectedAllocFilter === 'All'
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
                   >
-                    Export CSV
+                    All
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition"
-                  >
-                    Print
-                  </button>
-                </div>
-              </div>
-
-              {/* Type & Allocation Filter Pills */}
-              <div className="flex flex-wrap items-center gap-1.5 print:hidden">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedEntryType('All')
-                    setSelectedAllocFilter('All')
-                    setCurrentPage(1)
-                    updateUrlQuery({ entryType: 'All', alloc: 'All' })
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                    selectedEntryType === 'All' && selectedAllocFilter === 'All'
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedEntryType('Purchase')
-                    setSelectedAllocFilter('All')
-                    setCurrentPage(1)
-                    updateUrlQuery({ entryType: 'Purchase', alloc: 'All' })
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                    selectedEntryType === 'Purchase'
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  Stock In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedEntryType('Consumption')
-                    setSelectedAllocFilter('All')
-                    setCurrentPage(1)
-                    updateUrlQuery({ entryType: 'Consumption', alloc: 'All' })
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                    selectedEntryType === 'Consumption' && selectedAllocFilter === 'All'
-                      ? 'bg-purple-600 text-white'
-                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  Stock Out
-                </button>
-                {isAdmin && (
                   <button
                     type="button"
                     onClick={() => {
-                      const nextAlloc = selectedAllocFilter === 'Pending' ? 'All' : 'Pending'
-                      setSelectedEntryType('Consumption')
-                      setSelectedAllocFilter(nextAlloc)
+                      setSelectedEntryType('Purchase')
+                      setSelectedAllocFilter('All')
                       setCurrentPage(1)
-                      updateUrlQuery({ entryType: 'Consumption', alloc: nextAlloc })
+                      updateUrlQuery({ entryType: 'Purchase', alloc: 'All' })
                     }}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                      selectedAllocFilter === 'Pending'
-                        ? 'bg-amber-600 text-white'
-                        : 'bg-white border border-amber-200 text-amber-800 hover:bg-amber-50'
+                      selectedEntryType === 'Purchase'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    Pending Split
+                    Stock In
                   </button>
-                )}
-              </div>
-
-              {/* P2 #12: Date Range Filter + Quick Presets */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end print:hidden">
-                <div className="sm:col-span-4">
-                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                    From Date
-                  </label>
-                  <input
-                    type="date"
-                    value={fromDate}
-                    onChange={e => {
-                      setFromDate(e.target.value)
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedEntryType('Consumption')
+                      setSelectedAllocFilter('All')
                       setCurrentPage(1)
-                      updateUrlQuery({ from: e.target.value })
+                      updateUrlQuery({ entryType: 'Consumption', alloc: 'All' })
                     }}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                  />
-                </div>
-                <div className="sm:col-span-4">
-                  <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                    To Date
-                  </label>
-                  <input
-                    type="date"
-                    value={toDate}
-                    onChange={e => {
-                      setToDate(e.target.value)
-                      setCurrentPage(1)
-                      updateUrlQuery({ to: e.target.value })
-                    }}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
-                  />
-                </div>
-                <div className="sm:col-span-4 flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => applyQuickDateRange('today')}
-                    className="flex-1 px-2 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-[11px] font-semibold text-slate-700"
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                      selectedEntryType === 'Consumption' && selectedAllocFilter === 'All'
+                        ? 'bg-purple-600 text-white'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
                   >
-                    Today
+                    Stock Out
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => applyQuickDateRange('week')}
-                    className="flex-1 px-2 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-[11px] font-semibold text-slate-700"
-                  >
-                    Week
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyQuickDateRange('month')}
-                    className="flex-1 px-2 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-[11px] font-semibold text-slate-700"
-                  >
-                    Month
-                  </button>
-                </div>
-              </div>
-
-              {/* Search Bar */}
-              <div className="flex items-center gap-2 print:hidden">
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={e => {
-                    setSearchQuery(e.target.value)
-                    setCurrentPage(1)
-                    updateUrlQuery({ q: e.target.value })
-                  }}
-                  placeholder="Search ration item, vendor/notes, date (DD/MM/YYYY), or cost..."
-                  className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-emerald-600"
-                />
-                {hasLedgerFilters && (
-                  <button
-                    type="button"
-                    onClick={resetAllLedgerFilters}
-                    className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* P1 #6: Guided Empty State */}
-            {paginatedLogs.length === 0 ? (
-              <div className="px-6 py-12 text-center space-y-3">
-                <p className="text-sm font-semibold text-slate-700">
-                  {allFeedLogs.length === 0
-                    ? 'No feed entries yet. Add your first Purchase.'
-                    : 'No feed records match the selected filters.'}
-                </p>
-                <div className="flex items-center justify-center gap-2">
-                  {allFeedLogs.length === 0 ? (
-                    <a
-                      href="#purchase-panel"
-                      className="inline-flex items-center justify-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs shadow-xs transition"
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextAlloc = selectedAllocFilter === 'Pending' ? 'All' : 'Pending'
+                        setSelectedEntryType('Consumption')
+                        setSelectedAllocFilter(nextAlloc)
+                        setCurrentPage(1)
+                        updateUrlQuery({ entryType: 'Consumption', alloc: nextAlloc })
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                        selectedAllocFilter === 'Pending'
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-white border border-amber-200 text-amber-800 hover:bg-amber-50'
+                      }`}
                     >
-                      + New Purchase
-                    </a>
-                  ) : (
+                      Pending Split
+                    </button>
+                  )}
+                </div>
+
+                {/* P2 #12: Date Range Filter + Quick Presets */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end print:hidden">
+                  <div className="sm:col-span-4">
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      From Date
+                    </label>
+                    <input
+                      type="date"
+                      value={fromDate}
+                      onChange={e => {
+                        setFromDate(e.target.value)
+                        setCurrentPage(1)
+                        updateUrlQuery({ from: e.target.value })
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                      To Date
+                    </label>
+                    <input
+                      type="date"
+                      value={toDate}
+                      onChange={e => {
+                        setToDate(e.target.value)
+                        setCurrentPage(1)
+                        updateUrlQuery({ to: e.target.value })
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900"
+                    />
+                  </div>
+                  <div className="sm:col-span-4 flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => applyQuickDateRange('today')}
+                      className="flex-1 px-2 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-[11px] font-semibold text-slate-700"
+                    >
+                      Today
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyQuickDateRange('week')}
+                      className="flex-1 px-2 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-[11px] font-semibold text-slate-700"
+                    >
+                      Week
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyQuickDateRange('month')}
+                      className="flex-1 px-2 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-[11px] font-semibold text-slate-700"
+                    >
+                      Month
+                    </button>
+                  </div>
+                </div>
+
+                {/* Search Bar */}
+                <div className="flex items-center gap-2 print:hidden">
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={e => {
+                      setSearchQuery(e.target.value)
+                      setCurrentPage(1)
+                      updateUrlQuery({ q: e.target.value })
+                    }}
+                    placeholder="Search ration item, vendor/notes, date (DD/MM/YYYY), or cost..."
+                    className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-emerald-600"
+                  />
+                  {hasLedgerFilters && (
                     <button
                       type="button"
                       onClick={resetAllLedgerFilters}
-                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs transition"
+                      className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition"
                     >
-                      Clear Filters
+                      Reset
                     </button>
                   )}
                 </div>
               </div>
-            ) : (
-              <>
-                {/* P2 #14: Mobile Cards (<768px) */}
-                <div className="md:hidden divide-y divide-slate-100">
-                  {paginatedLogs.map(log => {
-                    const isPurchase = log.entry_type === 'Purchase' || !log.entry_type
-                    const speciesLabel = log.target_species || 'Goat'
-                    const costNum = Number(log.total_cost || 0)
-                    const qtyNum = Number(log.quantity_kg || 0)
-                    const isExpanded = expandedRowId === log.id
 
-                    return (
-                      <div key={log.id} className="p-4 space-y-2 bg-white">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-bold text-slate-900">{log.feed_type}</span>
-                              <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-slate-900 text-white">
-                                {speciesLabel}
-                              </span>
-                              <span
-                                className={`px-1.5 py-0.5 text-[9px] font-semibold rounded-full ${
-                                  isPurchase
-                                    ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                    : 'bg-purple-50 text-purple-700 border border-purple-200'
-                                }`}
-                              >
-                                {isPurchase ? 'Stock In' : 'Stock Out'}
-                              </span>
-                            </div>
-                            <p className="text-[11px] font-mono text-slate-500 mt-0.5">
-                              {formatDateDDMMYYYY(log.log_date)}
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="text-xs font-bold font-mono text-slate-900">
-                              Rs. {costNum.toLocaleString()}
-                            </p>
-                            <p className="text-[11px] font-mono text-slate-600">
-                              {qtyNum.toFixed(1)} kg
-                            </p>
-                          </div>
-                        </div>
-
-                        {log.notes && <p className="text-[11px] text-slate-500">{log.notes}</p>}
-
-                        <div className="flex items-center justify-between pt-1">
-                          <div className="flex items-center gap-2">
-                            {!isPurchase && isAdmin && (
-                              <span
-                                className={`text-[10px] font-semibold ${
-                                  log.is_allocated ? 'text-emerald-600' : 'text-amber-600'
-                                }`}
-                              >
-                                {log.is_allocated ? '✓ Allocated' : '• Pending Split'}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setExpandedRowId(isExpanded ? null : log.id)}
-                              className="text-[10px] font-semibold text-slate-500 underline"
-                            >
-                              {isExpanded ? 'Hide audit' : 'Audit info'}
-                            </button>
-                          </div>
-
-                          {isAdmin && (
-                            <form
-                              action={deleteFeedLogAction}
-                              onSubmit={e => {
-                                const confirmed = window.confirm(
-                                  `Delete ${log.feed_type} — ${qtyNum.toFixed(1)}kg — Rs. ${costNum.toLocaleString()}? ${
-                                    isPurchase
-                                      ? `Rs. ${costNum.toLocaleString()} will be refunded to OPERATING wallet. `
-                                      : ''
-                                  }This cannot be undone.`
-                                )
-                                if (!confirmed) {
-                                  e.preventDefault()
-                                  return
-                                }
-                                setDeletingId(log.id)
-                              }}
-                            >
-                              <input type="hidden" name="logId" value={log.id} />
-                              <button
-                                type="submit"
-                                disabled={deletingId === log.id}
-                                className="px-2.5 py-1 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 border border-rose-200 text-[11px] font-semibold transition"
-                              >
-                                {deletingId === log.id ? 'Deleting...' : 'Delete'}
-                              </button>
-                            </form>
-                          )}
-                        </div>
-
-                        {isExpanded && (
-                          <div className="text-[10px] text-slate-500 bg-slate-50 rounded-lg p-2 border border-slate-200/70">
-                            Created at: {formatDateTimeDDMMYYYY(log.created_at || log.log_date)} • Created by:{' '}
-                            {log.created_by_email || log.created_by || role.toUpperCase()}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
+              {/* P1 #6: Guided Empty State */}
+              {paginatedLogs.length === 0 ? (
+                <div className="px-6 py-12 text-center space-y-3">
+                  <p className="text-sm font-semibold text-slate-700">
+                    {allFeedLogs.length === 0
+                      ? 'No feed entries yet. Add your first Purchase.'
+                      : 'No feed records match the selected filters.'}
+                  </p>
+                  <div className="flex items-center justify-center gap-2">
+                    {allFeedLogs.length === 0 ? (
+                      <a
+                        href="#purchase-panel"
+                        className="inline-flex items-center justify-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs shadow-xs transition"
+                      >
+                        + New Purchase
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={resetAllLedgerFilters}
+                        className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs transition"
+                      >
+                        Clear Filters
+                      </button>
+                    )}
+                  </div>
                 </div>
+              ) : (
+                <>
+                  {/* P2 #14: Mobile Cards (<768px) */}
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {paginatedLogs.map(log => {
+                      const isPurchase = log.entry_type === 'Purchase' || !log.entry_type
+                      const speciesLabel = log.target_species || 'Goat'
+                      const costNum = Number(log.total_cost || 0)
+                      const qtyNum = Number(log.quantity_kg || 0)
+                      const isExpanded = expandedRowId === log.id
 
-                {/* P2 #13 & #14: Desktop Table with Sticky Header & Sortable Columns */}
-                <div className="hidden md:block overflow-x-auto max-h-[620px]">
-                  <table className="min-w-full divide-y divide-slate-100">
-                    <thead className="bg-slate-50 sticky top-0 z-10 shadow-2xs">
-                      <tr>
-                        <th className="px-4 py-2.5 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                          <button
-                            type="button"
-                            onClick={() => toggleSort('date')}
-                            className="inline-flex items-center gap-1 hover:text-slate-900"
-                          >
-                            <span>Date</span>
-                            <span>{sortBy === 'date' ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}</span>
-                          </button>
-                        </th>
-                        <th className="px-4 py-2.5 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                          Item &amp; Type
-                        </th>
-                        <th className="px-4 py-2.5 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                          <button
-                            type="button"
-                            onClick={() => toggleSort('qty')}
-                            className="inline-flex items-center gap-1 hover:text-slate-900"
-                          >
-                            <span>Qty</span>
-                            <span>{sortBy === 'qty' ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}</span>
-                          </button>
-                        </th>
-                        <th className="px-4 py-2.5 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                          <button
-                            type="button"
-                            onClick={() => toggleSort('cost')}
-                            className="inline-flex items-center gap-1 hover:text-slate-900"
-                          >
-                            <span>Cost / Split</span>
-                            <span>{sortBy === 'cost' ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}</span>
-                          </button>
-                        </th>
-                        {isAdmin && (
-                          <th className="px-4 py-2.5 text-right text-[10px] font-bold text-slate-500 uppercase tracking-wider print:hidden">
-                            Action
-                          </th>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody className="bg-white divide-y divide-slate-100">
-                      {paginatedLogs.map(log => {
-                        const isPurchase = log.entry_type === 'Purchase' || !log.entry_type
-                        const speciesLabel = log.target_species || 'Goat'
-                        const costNum = Number(log.total_cost || 0)
-                        const qtyNum = Number(log.quantity_kg || 0)
-                        const isExpanded = expandedRowId === log.id
-
-                        return (
-                          <tr
-                            key={log.id}
-                            title={`Created at: ${formatDateTimeDDMMYYYY(
-                              log.created_at || log.log_date
-                            )} • By: ${log.created_by_email || log.created_by || role.toUpperCase()}`}
-                            className="hover:bg-slate-50/90 transition-colors"
-                          >
-                            <td className="px-4 py-3 whitespace-nowrap text-xs font-mono text-slate-700">
-                              {formatDateDDMMYYYY(log.log_date)}
-                            </td>
-                            <td className="px-4 py-3">
+                      return (
+                        <div key={log.id} className="p-4 space-y-2 bg-white">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-xs font-bold text-slate-900">
-                                  {log.feed_type}
-                                </span>
+                                <span className="text-xs font-bold text-slate-900">{log.feed_type}</span>
                                 <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-slate-900 text-white">
                                   {speciesLabel}
                                 </span>
@@ -1582,30 +1431,24 @@ export default function FeedCommandCenterClient({
                                   {isPurchase ? 'Stock In' : 'Stock Out'}
                                 </span>
                               </div>
-                              {log.notes && (
-                                <div className="text-[11px] text-slate-400 mt-0.5">{log.notes}</div>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setExpandedRowId(isExpanded ? null : log.id)}
-                                className="text-[10px] text-slate-400 hover:text-slate-600 mt-0.5 print:hidden"
-                              >
-                                {isExpanded ? '▾ Hide audit' : '▸ Audit'}
-                              </button>
-                              {isExpanded && (
-                                <div className="text-[10px] text-slate-500 mt-1 bg-slate-50 px-2 py-1 rounded border border-slate-200/70">
-                                  Created at: {formatDateTimeDDMMYYYY(log.created_at || log.log_date)} •
-                                  Created by: {log.created_by_email || log.created_by || role.toUpperCase()}
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 whitespace-nowrap text-xs font-mono font-semibold text-slate-800">
-                              {qtyNum.toFixed(1)} kg
-                            </td>
-                            <td className="px-4 py-3 whitespace-nowrap">
-                              <div className="text-xs font-bold font-mono text-slate-900">
+                              <p className="text-[11px] font-mono text-slate-500 mt-0.5">
+                                {formatDateDDMMYYYY(log.log_date)}
+                              </p>
+                            </div>
+                            <div className="text-right">
+                              <p className="text-xs font-bold font-mono text-slate-900">
                                 Rs. {costNum.toLocaleString()}
-                              </div>
+                              </p>
+                              <p className="text-[11px] font-mono text-slate-600">
+                                {qtyNum.toFixed(1)} kg
+                              </p>
+                            </div>
+                          </div>
+
+                          {log.notes && <p className="text-[11px] text-slate-500">{log.notes}</p>}
+
+                          <div className="flex items-center justify-between pt-1">
+                            <div className="flex items-center gap-2">
                               {!isPurchase && isAdmin && (
                                 <span
                                   className={`text-[10px] font-semibold ${
@@ -1615,82 +1458,247 @@ export default function FeedCommandCenterClient({
                                   {log.is_allocated ? '✓ Allocated' : '• Pending Split'}
                                 </span>
                               )}
-                            </td>
+                              <button
+                                type="button"
+                                onClick={() => setExpandedRowId(isExpanded ? null : log.id)}
+                                className="text-[10px] font-semibold text-slate-500 underline"
+                              >
+                                {isExpanded ? 'Hide audit' : 'Audit info'}
+                              </button>
+                            </div>
+
                             {isAdmin && (
-                              <td className="px-4 py-3 whitespace-nowrap text-right print:hidden">
-                                <form
-                                  action={deleteFeedLogAction}
-                                  onSubmit={e => {
-                                    const confirmed = window.confirm(
-                                      `Delete ${log.feed_type} — ${qtyNum.toFixed(1)}kg — Rs. ${costNum.toLocaleString()}? ${
-                                        isPurchase
-                                          ? `Rs. ${costNum.toLocaleString()} will be refunded to OPERATING wallet. `
-                                          : ''
-                                      }This cannot be undone.`
-                                    )
-                                    if (!confirmed) {
-                                      e.preventDefault()
-                                      return
-                                    }
-                                    setDeletingId(log.id)
-                                  }}
-                                  className="inline-block"
+                              <form
+                                action={deleteFeedLogAction}
+                                onSubmit={e => {
+                                  const confirmed = window.confirm(
+                                    `Delete ${log.feed_type} — ${qtyNum.toFixed(1)}kg — Rs. ${costNum.toLocaleString()}? ${
+                                      isPurchase
+                                        ? `Rs. ${costNum.toLocaleString()} will be refunded to OPERATING wallet. `
+                                        : ''
+                                    }This cannot be undone.`
+                                  )
+                                  if (!confirmed) {
+                                    e.preventDefault()
+                                    return
+                                  }
+                                  setDeletingId(log.id)
+                                }}
+                              >
+                                <input type="hidden" name="logId" value={log.id} />
+                                <button
+                                  type="submit"
+                                  disabled={deletingId === log.id}
+                                  className="px-2.5 py-1 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 border border-rose-200 text-[11px] font-semibold transition"
                                 >
-                                  <input type="hidden" name="logId" value={log.id} />
-                                  <button
-                                    type="submit"
-                                    disabled={deletingId === log.id}
-                                    className="px-2 py-1 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 border border-rose-200 text-[11px] font-semibold transition"
-                                  >
-                                    {deletingId === log.id ? 'Deleting...' : 'Delete'}
-                                  </button>
-                                </form>
-                              </td>
+                                  {deletingId === log.id ? 'Deleting...' : 'Delete'}
+                                </button>
+                              </form>
                             )}
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="text-[10px] text-slate-500 bg-slate-50 rounded-lg p-2 border border-slate-200/70">
+                              Created at: {formatDateTimeDDMMYYYY(log.created_at || log.log_date)} • Created by:{' '}
+                              {log.created_by_email || log.created_by || role.toUpperCase()}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  {/* P2 #13 & #14: Desktop Table with Sticky Header & Sortable Columns */}
+                  <div className="hidden md:block overflow-x-auto max-h-[620px]">
+                    <table className="min-w-full divide-y divide-slate-100">
+                      <thead className="bg-slate-50 sticky top-0 z-10 shadow-2xs">
+                        <tr>
+                          <th className="px-4 py-2.5 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                            <button
+                              type="button"
+                              onClick={() => toggleSort('date')}
+                              className="inline-flex items-center gap-1 hover:text-slate-900"
+                            >
+                              <span>Date</span>
+                              <span>{sortBy === 'date' ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}</span>
+                            </button>
+                          </th>
+                          <th className="px-4 py-2.5 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                            Item &amp; Type
+                          </th>
+                          <th className="px-4 py-2.5 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                            <button
+                              type="button"
+                              onClick={() => toggleSort('qty')}
+                              className="inline-flex items-center gap-1 hover:text-slate-900"
+                            >
+                              <span>Qty</span>
+                              <span>{sortBy === 'qty' ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}</span>
+                            </button>
+                          </th>
+                          <th className="px-4 py-2.5 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                            <button
+                              type="button"
+                              onClick={() => toggleSort('cost')}
+                              className="inline-flex items-center gap-1 hover:text-slate-900"
+                            >
+                              <span>Cost / Split</span>
+                              <span>{sortBy === 'cost' ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}</span>
+                            </button>
+                          </th>
+                          {isAdmin && (
+                            <th className="px-4 py-2.5 text-right text-[10px] font-bold text-slate-500 uppercase tracking-wider print:hidden">
+                              Action
+                            </th>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody className="bg-white divide-y divide-slate-100">
+                        {paginatedLogs.map(log => {
+                          const isPurchase = log.entry_type === 'Purchase' || !log.entry_type
+                          const speciesLabel = log.target_species || 'Goat'
+                          const costNum = Number(log.total_cost || 0)
+                          const qtyNum = Number(log.quantity_kg || 0)
+                          const isExpanded = expandedRowId === log.id
+
+                          return (
+                            <tr
+                              key={log.id}
+                              title={`Created at: ${formatDateTimeDDMMYYYY(
+                                log.created_at || log.log_date
+                              )} • By: ${log.created_by_email || log.created_by || role.toUpperCase()}`}
+                              className="hover:bg-slate-50/90 transition-colors"
+                            >
+                              <td className="px-4 py-3 whitespace-nowrap text-xs font-mono text-slate-700">
+                                {formatDateDDMMYYYY(log.log_date)}
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-xs font-bold text-slate-900">
+                                    {log.feed_type}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-slate-900 text-white">
+                                    {speciesLabel}
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 text-[9px] font-semibold rounded-full ${
+                                      isPurchase
+                                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                        : 'bg-purple-50 text-purple-700 border border-purple-200'
+                                    }`}
+                                  >
+                                    {isPurchase ? 'Stock In' : 'Stock Out'}
+                                  </span>
+                                </div>
+                                {log.notes && (
+                                  <div className="text-[11px] text-slate-400 mt-0.5">{log.notes}</div>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedRowId(isExpanded ? null : log.id)}
+                                  className="text-[10px] text-slate-400 hover:text-slate-600 mt-0.5 print:hidden"
+                                >
+                                  {isExpanded ? '▾ Hide audit' : '▸ Audit'}
+                                </button>
+                                {isExpanded && (
+                                  <div className="text-[10px] text-slate-500 mt-1 bg-slate-50 px-2 py-1 rounded border border-slate-200/70">
+                                    Created at: {formatDateTimeDDMMYYYY(log.created_at || log.log_date)} •
+                                    Created by: {log.created_by_email || log.created_by || role.toUpperCase()}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-xs font-mono font-semibold text-slate-800">
+                                {qtyNum.toFixed(1)} kg
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <div className="text-xs font-bold font-mono text-slate-900">
+                                  Rs. {costNum.toLocaleString()}
+                                </div>
+                                {!isPurchase && isAdmin && (
+                                  <span
+                                    className={`text-[10px] font-semibold ${
+                                      log.is_allocated ? 'text-emerald-600' : 'text-amber-600'
+                                    }`}
+                                  >
+                                    {log.is_allocated ? '✓ Allocated' : '• Pending Split'}
+                                  </span>
+                                )}
+                              </td>
+                              {isAdmin && (
+                                <td className="px-4 py-3 whitespace-nowrap text-right print:hidden">
+                                  <form
+                                    action={deleteFeedLogAction}
+                                    onSubmit={e => {
+                                      const confirmed = window.confirm(
+                                        `Delete ${log.feed_type} — ${qtyNum.toFixed(1)}kg — Rs. ${costNum.toLocaleString()}? ${
+                                          isPurchase
+                                            ? `Rs. ${costNum.toLocaleString()} will be refunded to OPERATING wallet. `
+                                            : ''
+                                        }This cannot be undone.`
+                                      )
+                                      if (!confirmed) {
+                                        e.preventDefault()
+                                        return
+                                      }
+                                      setDeletingId(log.id)
+                                    }}
+                                    className="inline-block"
+                                  >
+                                    <input type="hidden" name="logId" value={log.id} />
+                                    <button
+                                      type="submit"
+                                      disabled={deletingId === log.id}
+                                      className="px-2 py-1 rounded-lg text-rose-700 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 border border-rose-200 text-[11px] font-semibold transition"
+                                    >
+                                      {deletingId === log.id ? 'Deleting...' : 'Delete'}
+                                    </button>
+                                  </form>
+                                </td>
+                              )}
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {/* P1 #10: Ledger Footer Totals + Pagination */}
+              {totalFilteredCount > 0 && (
+                <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                  <span className="text-slate-600 font-mono text-[11px]">
+                    Showing <strong className="text-slate-900">{paginatedLogs.length}</strong> of{' '}
+                    <strong className="text-slate-900">{totalFilteredCount}</strong> • Page Total:{' '}
+                    <strong className="text-slate-900">Rs. {pageTotalCost.toLocaleString()}</strong> • Filter
+                    Total: <strong className="text-slate-900">Rs. {filterTotalCost.toLocaleString()}</strong>
+                  </span>
+
+                  <div className="flex items-center gap-2 print:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                      disabled={safePage <= 1}
+                      className="px-3 py-1.5 bg-white hover:bg-slate-100 disabled:bg-slate-100 disabled:text-slate-400 text-slate-700 font-semibold rounded-lg border border-slate-200 transition"
+                    >
+                      ← Previous
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                      disabled={safePage >= totalPages}
+                      className="px-3 py-1.5 bg-white hover:bg-slate-100 disabled:bg-slate-100 disabled:text-slate-400 text-slate-700 font-semibold rounded-lg border border-slate-200 transition"
+                    >
+                      Next →
+                    </button>
+                  </div>
                 </div>
-              </>
-            )}
+              )}
+            </div>
+          )}
 
-            {/* P1 #10: Ledger Footer Totals + Pagination */}
-            {totalFilteredCount > 0 && (
-              <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-                <span className="text-slate-600 font-mono text-[11px]">
-                  Showing <strong className="text-slate-900">{paginatedLogs.length}</strong> of{' '}
-                  <strong className="text-slate-900">{totalFilteredCount}</strong> • Page Total:{' '}
-                  <strong className="text-slate-900">Rs. {pageTotalCost.toLocaleString()}</strong> • Filter
-                  Total: <strong className="text-slate-900">Rs. {filterTotalCost.toLocaleString()}</strong>
-                </span>
-
-                <div className="flex items-center gap-2 print:hidden">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                    disabled={safePage <= 1}
-                    className="px-3 py-1.5 bg-white hover:bg-slate-100 disabled:bg-slate-100 disabled:text-slate-400 text-slate-700 font-semibold rounded-lg border border-slate-200 transition"
-                  >
-                    ← Previous
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                    disabled={safePage >= totalPages}
-                    className="px-3 py-1.5 bg-white hover:bg-slate-100 disabled:bg-slate-100 disabled:text-slate-400 text-slate-700 font-semibold rounded-lg border border-slate-200 transition"
-                  >
-                    Next →
-                  </button>
-                </div>
-              </div>
-            )}
-              </div>
-  )}
-
-  {/* Right 5 Cols: Sticky Quick-Entry & Write-off Forms */}
+          {/* Right 5 Cols: Sticky Quick-Entry & Write-off Forms */}
           <FeedActionFormsClient
             speciesOptions={speciesOptions}
             defaultSpecies={selectedSpeciesFilter !== 'All' ? selectedSpeciesFilter : 'Goat'}
