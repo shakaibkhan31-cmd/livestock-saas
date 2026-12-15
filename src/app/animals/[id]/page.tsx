@@ -39,6 +39,41 @@ function getSpeciesEmoji(species?: string | null): string {
   return '🐐'
 }
 
+function formatApproxAge(
+  dob?: string | null,
+  acquisitionDate?: string | null,
+  todayStr?: string
+): { label: string; isFromDob: boolean } | null {
+  const baseDateRaw = dob || acquisitionDate
+  if (!baseDateRaw) return null
+
+  const startStr = String(baseDateRaw).split('T')[0]
+  const endStr = todayStr || new Date().toISOString().split('T')[0]
+
+  const start = new Date(`${startStr}T00:00:00Z`)
+  const end = new Date(`${endStr}T00:00:00Z`)
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) return null
+
+  const diffMs = Math.max(0, end.getTime() - start.getTime())
+  const totalDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
+
+  const years = Math.floor(totalDays / 365)
+  const remainingAfterYears = totalDays % 365
+  const months = Math.floor(remainingAfterYears / 30)
+  const days = remainingAfterYears % 30
+
+  const parts: string[] = []
+  if (years > 0) parts.push(`${years} yr${years > 1 ? 's' : ''}`)
+  if (months > 0) parts.push(`${months} mo${months > 1 ? 's' : ''}`)
+  if (years === 0 && days > 0) parts.push(`${days} day${days > 1 ? 's' : ''}`)
+  if (parts.length === 0) parts.push('0 days')
+
+  return {
+    label: `~${parts.join(' ')}`,
+    isFromDob: Boolean(dob),
+  }
+}
+
 export default async function AnimalDetailPage({
   params,
   searchParams,
@@ -451,7 +486,15 @@ export default async function AnimalDetailPage({
   const totalCostOutflow = (isSelfOwned ? purchaseCost : 0) + loggedExpenses
   const netPnL = loggedRevenue - totalCostOutflow
 
-  const todayStr = new Date().toISOString().split('T')[0]
+  const todayStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+
+  const approxAge = formatApproxAge(animal.dob, animal.acquisition_date, todayStr)
+
   const acqDateStr = animal.acquisition_date ? String(animal.acquisition_date).split('T')[0] : null
   const activeDays = acqDateStr
     ? daysBetweenDateStrings(acqDateStr, todayStr, 1)
@@ -606,9 +649,22 @@ export default async function AnimalDetailPage({
                 >
                   {currentMusharakahTag}
                 </span>
+                {approxAge && (
+                  <span
+                    title={
+                      approxAge.isFromDob
+                        ? `Calculated from DOB (${formatDateDDMMYYYY(animal.dob)})`
+                        : `Estimated from Onboarding Date (${formatDateDDMMYYYY(animal.acquisition_date)})`
+                    }
+                    className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200"
+                  >
+                    Age Today: {approxAge.label}
+                  </span>
+                )}
               </div>
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-500 mt-0.5">
                 {animal.species} {animal.breed_name ? `• ${animal.breed_name}` : ''} • Sex: {animal.sex}
+                {approxAge ? ` • Approx Age: ${approxAge.label}` : ''}
               </p>
             </div>
           </div>
@@ -986,6 +1042,16 @@ export default async function AnimalDetailPage({
                       <p className="text-xs text-slate-500">Date of Birth</p>
                       <p className="text-sm font-semibold text-slate-900 mt-0.5 font-mono">
                         {formatDateDDMMYYYY(animal.dob)}
+                      </p>
+                    </div>
+                  )}
+                  {approxAge && (
+                    <div className="col-span-2 pt-1">
+                      <p className="text-xs text-slate-500">
+                        Approx Age Today ({approxAge.isFromDob ? 'from DOB' : 'from Onboarding'})
+                      </p>
+                      <p className="text-sm font-bold text-indigo-700 mt-0.5">
+                        {approxAge.label}
                       </p>
                     </div>
                   )}
