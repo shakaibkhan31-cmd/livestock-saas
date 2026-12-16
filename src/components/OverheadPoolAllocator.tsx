@@ -40,11 +40,17 @@ export default function OverheadPoolAllocator({
   const isSharedPool = selectedSpecies === 'Shared (All Species)'
 
   const weightedAnimals = useMemo(() => {
-    const matching = (animals || []).filter(a => {
-      if (!isActiveStatus(a.status)) return false
-      if (isSharedPool) return true
-      return normalizeText(a.species || 'Goat') === normalizeText(selectedSpecies)
-    })
+    const matching = (animals || [])
+      .filter(a => {
+        if (!isActiveStatus(a.status)) return false
+        if (isSharedPool) return true
+        return normalizeText(a.species || 'Goat') === normalizeText(selectedSpecies)
+      })
+      .map(a => ({
+        ...a,
+        species: a.species || 'Goat',
+      }))
+
     return computeWeightedAnimalsForPool(matching, latestWeightByAnimal, allocationDate)
   }, [animals, isSharedPool, selectedSpecies, latestWeightByAnimal, allocationDate])
 
