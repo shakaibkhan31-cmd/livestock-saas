@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
 import { getUserFarmAndRole } from '@/utils/rbac'
@@ -25,9 +24,9 @@ import {
   normalizeText,
   OVERHEAD_SHARE_CATEGORY,
   parseSplitRoleFromNotes,
-  SPECIES_OPTIONS,
   WALLET_FUND_SOURCE_TYPES,
 } from '@/utils/financesHelpers'
+import OverheadPoolAllocator from '@/components/OverheadPoolAllocator'
 
 export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: string; musharakahOnly?: boolean }) {
   const supabase = await createClient()
@@ -171,7 +170,6 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
           category: f.category || 'General',
           amount: Number(f.amount) || 0,
           isAutoBill: noteStr.startsWith('Auto-Bill'),
-          // Feed Allocation cash nahi hai, sirf andar ki movement hai
           isFeedAllocation: isFeedCategory(f.category || ''),
         }
       }),
@@ -275,7 +273,6 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
     }
   })
 
-  // Shared/farm-level non-feed expenses only (direct per-animal expenses stay in that animal's cost)
   const totalNonFeedExpense = filteredGlobalTxns
     .filter(
       (t: any) =>
@@ -299,16 +296,6 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
     0,
     Math.round(totalNonFeedExpense - alreadyAllocatedNonFeedExpense)
   )
-
-  const defaultGoatActiveAnimals = activeFarmLivestock.filter(
-    a => normalizeText(a.species || 'Goat') === 'goat'
-  )
-  const previewWeightedAnimals = computeWeightedAnimalsForPool(
-    defaultGoatActiveAnimals,
-    latestWeightByAnimal,
-    todayStr
-  )
-  const previewTotalWeight = previewWeightedAnimals.reduce((sum, a) => sum + a.effectiveWeight, 0)
 
   const fundWalletAction = async (formData: FormData) => {
     'use server'
@@ -1108,140 +1095,15 @@ export default async function WalletsTab({ farmId, musharakahOnly }: { farmId: s
       </div>
 
       {/* One-Click Species-Scoped Non-Feed Overhead Share Allocation */}
-      <div
-        id="breakeven-sync"
-        className="bg-white p-5 sm:p-6 rounded-2xl border border-amber-200 shadow-sm space-y-4 scroll-mt-6"
-      >
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-amber-100 text-amber-900 border border-amber-300">
-                Non-Feed Overhead Pool (Already Allocated Excluded)
-              </span>
-              <span className="text-xs font-mono text-slate-500">
-                Goat Active Preview (Self + Palai): <strong>{previewWeightedAnimals.length}</strong>{' '}
-                animals • Total Weightage: <strong>{previewTotalWeight.toFixed(1)}</strong>
-              </span>
-            </div>
-            <h2 className="text-base font-bold text-slate-900">
-              Non-Feed Overhead Share Allocation (Excludes Feed &amp; Already Allocated Shares)
-            </h2>
-            <p className="text-xs text-slate-500 max-w-2xl">
-              Pending unallocated non-feed expenses:{' '}
-              <strong className="font-mono text-rose-700">
-                Rs. {pendingNonFeedAllocationPool.toLocaleString()}
-              </strong>{' '}
-              (Shared non-feed total:{' '}
-              <span className="font-mono">Rs. {totalNonFeedExpense.toLocaleString()}</span> −
-              Already allocated:{' '}
-              <span className="font-mono">Rs. {alreadyAllocatedNonFeedExpense.toLocaleString()}</span>
-              ). Allocation does not increase farm-level expenses or reduce Net Profit again.
-            </p>
-          </div>
-
-          <form
-            action={allocateDeficitByWeight}
-            className="flex flex-wrap items-end gap-2.5 bg-amber-50/70 p-3.5 rounded-xl border border-amber-200"
-          >
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-amber-900 mb-1">
-                Target Species
-              </label>
-              <select
-                name="allocate_species"
-                defaultValue="Goat"
-                className="px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-xs font-semibold text-slate-900"
-              >
-                {SPECIES_OPTIONS.map(sp => (
-                  <option key={sp} value={sp}>
-                    {sp}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-amber-900 mb-1">
-                Pool Amount (PKR)
-              </label>
-              <input
-                name="custom_amount"
-                type="number"
-                min="1"
-                step="1"
-                defaultValue={
-                  pendingNonFeedAllocationPool > 0 ? pendingNonFeedAllocationPool : ''
-                }
-                placeholder={String(pendingNonFeedAllocationPool || 0)}
-                className="w-28 px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-xs font-mono font-bold text-slate-900"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-amber-900 mb-1">
-                Period Label
-              </label>
-              <input
-                name="period_label"
-                type="text"
-                defaultValue="Non-Feed Overhead Nov 2026"
-                className="w-36 px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-xs text-slate-900"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold uppercase text-amber-900 mb-1">
-                Entry Date
-              </label>
-              <input
-                name="allocation_date"
-                type="date"
-                required
-                defaultValue={todayStr}
-                className="px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-xs text-slate-900"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={activeFarmLivestock.length === 0 || pendingNonFeedAllocationPool <= 0}
-              className="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 text-white font-bold rounded-lg text-xs shadow-xs transition"
-            >
-              ⚖️ Allocate Non-Feed Share
-            </button>
-          </form>
-        </div>
-
-        {previewWeightedAnimals.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
-            {previewWeightedAnimals.map(a => {
-              const ratio = previewTotalWeight > 0 ? a.effectiveWeight / previewTotalWeight : 0
-              const previewShare = Math.round(pendingNonFeedAllocationPool * ratio)
-              return (
-                <div
-                  key={a.id}
-                  className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between text-xs"
-                >
-                  <div>
-                    <Link
-                      href={`/animals/${a.id}`}
-                      className="font-mono font-bold text-slate-900 hover:text-indigo-600"
-                    >
-                      {a.tag_id}
-                    </Link>
-                    <span className="text-[11px] text-slate-500 ml-1.5">
-                      (
-                      {a.weightSource === 'Logged'
-                        ? `${a.rawWeight} kg`
-                        : `${a.weightSource}: ${a.effectiveWeight}`}{' '}
-                      • Acq: {formatDateDDMMYYYY(a.acqStr)} • {(ratio * 100).toFixed(1)}%)
-                    </span>
-                  </div>
-                  <span className="font-mono font-bold text-rose-700">
-                    +Rs. {previewShare.toLocaleString()}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
+      <OverheadPoolAllocator
+        animals={allFarmLivestock || []}
+        latestWeightByAnimal={latestWeightByAnimal}
+        pendingNonFeedAllocationPool={pendingNonFeedAllocationPool}
+        totalNonFeedExpense={totalNonFeedExpense}
+        alreadyAllocatedNonFeedExpense={alreadyAllocatedNonFeedExpense}
+        todayStr={todayStr}
+        allocateAction={allocateDeficitByWeight}
+      />
     </div>
   )
 }
