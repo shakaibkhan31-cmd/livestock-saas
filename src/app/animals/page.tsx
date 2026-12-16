@@ -63,7 +63,7 @@ export default async function AnimalsMasterPage({
   if (!user) return redirect('/login')
   // Partner never sees /animals; redirect strictly to /musharakah — partner ka Farm NULL hoga
   if (isPartnerRole(role)) {
-  return redirect('/musharakah')
+    return redirect('/musharakah')
   }
 
   if (!farm) return redirect('/onboarding')
@@ -225,10 +225,10 @@ export default async function AnimalsMasterPage({
   // 1. Delete Single Animal
   const deleteAction = async (formData: FormData) => {
     'use server'
-  const auth = await getUserFarmAndRole()
-  if (!auth.user) return redirect('/login')
-  if (isPartnerRole(auth.role)) return redirect('/musharakah') 
-  if (!auth.farm) return redirect('/onboarding')
+    const auth = await getUserFarmAndRole()
+    if (!auth.user) return redirect('/login')
+    if (isPartnerRole(auth.role)) return redirect('/musharakah')
+    if (!auth.farm) return redirect('/onboarding')
 
     const animalId = formData.get('animalId') as string
     const supabaseClient = await createClient()
@@ -245,10 +245,10 @@ export default async function AnimalsMasterPage({
   // 2. Bulk Update / Delete Selected Animals
   const bulkUpdateAction = async (formData: FormData) => {
     'use server'
-  const auth = await getUserFarmAndRole()
-  if (!auth.user) return redirect('/login')
-  if (isPartnerRole(auth.role)) return redirect('/musharakah') 
-  if (!auth.farm) return redirect('/onboarding')
+    const auth = await getUserFarmAndRole()
+    if (!auth.user) return redirect('/login')
+    if (isPartnerRole(auth.role)) return redirect('/musharakah')
+    if (!auth.farm) return redirect('/onboarding')
 
     const rawIds = (formData.get('selectedIds') as string) || '[]'
     const bulkAction = (formData.get('bulkAction') as string) || ''
@@ -290,10 +290,10 @@ export default async function AnimalsMasterPage({
   // 3. Bulk CSV Import Action
   const bulkImportAction = async (formData: FormData) => {
     'use server'
-  const auth = await getUserFarmAndRole()
-  if (!auth.user) return redirect('/login')
-  if (isPartnerRole(auth.role)) return redirect('/musharakah') 
-  if (!auth.farm) return redirect('/onboarding')
+    const auth = await getUserFarmAndRole()
+    if (!auth.user) return redirect('/login')
+    if (isPartnerRole(auth.role)) return redirect('/musharakah')
+    if (!auth.farm) return redirect('/onboarding')
 
     const userIsAdmin = isAdminRole(auth.role)
     const rawRows = (formData.get('csvRows') as string) || '[]'
@@ -333,10 +333,10 @@ export default async function AnimalsMasterPage({
   // 4. Bulk Weight Log Action
   const bulkWeightLogAction = async (formData: FormData) => {
     'use server'
-      const auth = await getUserFarmAndRole()
-      if (!auth.user) return redirect('/login')
-      if (isPartnerRole(auth.role)) return redirect('/musharakah') 
-      if (!auth.farm) return redirect('/onboarding')
+    const auth = await getUserFarmAndRole()
+    if (!auth.user) return redirect('/login')
+    if (isPartnerRole(auth.role)) return redirect('/musharakah')
+    if (!auth.farm) return redirect('/onboarding')
 
     const rawEntries = (formData.get('weightEntries') as string) || '[]'
     const recorded_date = normalizeDateToISO((formData.get('recorded_date') as string) || '')
