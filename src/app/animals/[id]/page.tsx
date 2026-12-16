@@ -537,17 +537,27 @@ export default async function AnimalDetailPage({
   const dueAlerts = (() => {
     const latestByKey = new Map<string, any>()
     ;(medicalLogs || []).forEach(m => {
-      if (!m.next_due_date) return
       const key = `${m.treatment_type}__${m.medicine_name}`
       const existing = latestByKey.get(key)
-      const dueStr = String(m.next_due_date).split('T')[0]
       const givenStr = String((m as any).administered_date || '').split('T')[0]
-      const existingGivenStr = existing ? String((existing as any).administered_date || '').split('T')[0] : ''
-      if (!existing || givenStr > existingGivenStr || (givenStr === existingGivenStr && dueStr > String(existing.next_due_date).split('T')[0])) {
+      const existingGivenStr = existing
+        ? String((existing as any).administered_date || '').split('T')[0]
+        : ''
+
+      if (!existing || givenStr > existingGivenStr) {
         latestByKey.set(key, m)
+      } else if (givenStr === existingGivenStr) {
+        const dueStr = String(m.next_due_date || '').split('T')[0]
+        const existingDueStr = String(existing.next_due_date || '').split('T')[0]
+        if (dueStr > existingDueStr) {
+          latestByKey.set(key, m)
+        }
       }
     })
-    return Array.from(latestByKey.values()).filter(m => m.next_due_date && String(m.next_due_date).split('T')[0] <= sevenDaysFromNow)
+
+    return Array.from(latestByKey.values()).filter(
+      m => m.next_due_date && String(m.next_due_date).split('T')[0] <= sevenDaysFromNow
+    )
   })()
 
   // Unified Chronological Activity Timeline (Admin Only)
