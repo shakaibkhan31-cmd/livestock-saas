@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { normalizeMusharakahTag } from '@/utils/musharakah'
+import AnimalPhotoLightbox from '@/components/AnimalPhotoLightbox'
 
 export interface AnimalItem {
   id: string
@@ -473,13 +474,13 @@ export default function AnimalsClientView({
                         onChange={() => toggleSelect(animal.id)}
                         className="h-4 w-4 rounded border-slate-300 accent-green-600 cursor-pointer shrink-0"
                       />
-                      <div className="h-11 w-11 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
-                        {animal.photo_url ? (
-                          <img src={animal.photo_url} alt={animal.tag_id} className="h-full w-full object-cover" />
-                        ) : (
-                          <span className="text-xl">{emoji}</span>
-                        )}
-                      </div>
+                      <AnimalPhotoLightbox
+                        photoUrl={animal.photo_url}
+                        tagId={animal.tag_id}
+                        fallbackEmoji={emoji}
+                        sizeClass="h-11 w-11 rounded-xl"
+                        emojiClass="text-xl"
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <Link
@@ -644,13 +645,13 @@ export default function AnimalsClientView({
                       </td>
                       <td className="px-5 py-4 whitespace-nowrap">
                         <div className="flex items-center gap-3">
-                          <div className="h-10 w-10 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
-                            {animal.photo_url ? (
-                              <img src={animal.photo_url} alt={animal.tag_id} className="h-full w-full object-cover" />
-                            ) : (
-                              <span className="text-xl">{emoji}</span>
-                            )}
-                          </div>
+                          <AnimalPhotoLightbox
+                            photoUrl={animal.photo_url}
+                            tagId={animal.tag_id}
+                            fallbackEmoji={emoji}
+                            sizeClass="h-10 w-10 rounded-xl"
+                            emojiClass="text-xl"
+                          />
                           <div>
                             <Link
                               href={`/animals/${animal.id}`}
