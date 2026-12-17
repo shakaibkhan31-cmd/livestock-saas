@@ -17,6 +17,7 @@ import {
   ensureDefaultWallets,
   voidLinkedWalletEntriesByReferenceKeys,
 } from '@/utils/wallets'
+import AnimalPhotoLightbox from '@/components/AnimalPhotoLightbox'
 
 function isVoidText(val?: string | null): boolean {
   const upper = String(val || '').trim().toUpperCase()
@@ -629,13 +630,13 @@ export default async function AnimalDetailPage({
         {/* Top Navigation & Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="h-16 w-16 rounded-2xl bg-white border border-slate-200 overflow-hidden flex items-center justify-center shrink-0 shadow-sm">
-              {animal.photo_url ? (
-                <img src={animal.photo_url} alt={animal.tag_id} className="h-full w-full object-cover" />
-              ) : (
-                <span className="text-2xl">{getSpeciesEmoji(animal.species)}</span>
-              )}
-            </div>
+            <AnimalPhotoLightbox
+              photoUrl={animal.photo_url}
+              tagId={animal.tag_id}
+              fallbackEmoji={getSpeciesEmoji(animal.species)}
+              sizeClass="h-16 w-16 rounded-2xl"
+              emojiClass="text-2xl"
+            />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-bold text-slate-900 font-mono">{animal.tag_id}</h1>
